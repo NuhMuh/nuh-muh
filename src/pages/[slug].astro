@@ -168,6 +168,8 @@ const dateStr = article.created_at ? new Date(article.created_at).toLocaleDateSt
 
 <script>
   import { supabase } from '../lib/supabaseClient.js';
+  // 로그인이 거절되면 입구로 보낸다 — 끊김과 가른다(함정 §20-1).
+  import { leaveIfRejected } from '../lib/session-guard.js';
 
   // ★담기 장치는 열쇠가 확인된 뒤에만 만들어진다. 숨기는 것이 아니라 존재하지 않는다 —
   //   "참여 장치는 자격이 있을 때만 존재한다"가 소스 층위까지 가야 한다(마틴).
@@ -194,7 +196,10 @@ const dateStr = article.created_at ? new Date(article.created_at).toLocaleDateSt
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(Object.assign({ token: await freshToken() }, payload)),
       });
-      return res.json();
+      const data = await res.json();
+      // 실패했으면 로그인이 거절된 것인지 가린다. 거절이면 입구로, 아니면 원래 오류 문구 그대로.
+      if (!data || data.status !== 'ok') await leaveIfRejected();
+      return data;
     }
 
     const seen = await call({ action: 'moments' });
