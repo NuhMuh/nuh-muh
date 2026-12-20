@@ -145,6 +145,13 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
   .greet { position: absolute; top: 0; left: var(--mx); height: var(--my-top); z-index: 20;
     display: flex; align-items: center; margin: 0;
     font-family: 'EB Garamond', serif; font-style: italic; font-size: 0.95rem; color: var(--ink-soft); }
+  /* ★운영자에게만 왼쪽 위에 잉크병(발행소 단추, QuillButton.astro)이 화면에 붙어 뜬다.
+     인사말의 왼쪽 끝(--mx = 4vw)이 잉크병 폭 안에 들어가 721~1919px 폭 전부에서 겹쳤다(12-20 실측, 큐 2).
+     잉크병을 옮기면 모든 화면이 바뀌므로, 잉크병이 떴을 때만 인사말을 잉크병 오른쪽으로 민다 —
+     잉크병이 없는 사람(회원 전부)의 화면은 그대로다.
+     숫자는 QuillButton.astro의 자리(왼쪽 1.4rem, 900px 이하 0.8rem)와 폭(56px)에 틈 1rem을 더한 것이다.
+     그쪽 자리나 폭을 바꾸면 여기도 같이 바꾼다. */
+  :global(body:has(.quill-btn.is-admin)) .greet { left: max(var(--mx), calc(1.4rem + 56px + 1rem)); }
 
   /* ─────────────────────────────────────────────
      ★★원근 — 이 값이 "방 안에 서 있는 거리"를 정한다.
@@ -383,6 +390,9 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
   .room.is-mirror .frames :global(.fr) { cursor: default; pointer-events: none; }
 
   /* 좁은 화면 — 벽이 화면 폭을 넘지 않게. 원근은 더 짧게 잡아 깊이를 유지한다. */
+  @media (max-width: 900px) {
+    :global(body:has(.quill-btn.is-admin)) .greet { left: max(var(--mx), calc(0.8rem + 56px + 1rem)); }
+  }
   @media (max-width: 720px) {
     .room { --mx: 6vw; --my-top: 8vh; --my: 4vh; }
     .inner { padding: 2rem 1.4rem; }
