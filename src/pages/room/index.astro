@@ -410,6 +410,8 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
   import { mountFrames } from '../../lib/room/frames.js';
   // 지도는 따로 둔 파일이 그린다 — 계산은 서버(room.js), 여기는 그리기만(내 방 2차-② ⑦).
   import { drawMap } from '../../lib/room/map.js';
+  // 로그인이 거절되면 입구로 보낸다 — 끊김과 가른다(함정 §20-1).
+  import { leaveIfRejected, isLeaving, leave, SAY } from '../../lib/session-guard.js';
 
   const RING = ['front', 'right', 'back', 'left'];   // 좌우로 도는 것은 벽 넷
 
@@ -442,11 +444,87 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(Object.assign({ token: await freshToken() }, payload)),
       });
-      return res.json();
+      const data = await res.json();
+      // 실패했으면 로그인이 거절된 것인지 가린다. 거절이면 입구로 보내고, 아니면 부른 쪽이 원래 오류 문구를 띄운다.
+      // 끊김(fetch 자체가 실패)은 여기 오지 않고 그대로 던진다 — 부르는 쪽이 "거미가 길을 잃었군"으로 받는다.
+      if (!data || data.status !== 'ok') await leaveIfRejected();
+      return data;
     }
 
-    const data = await callRoom({ action: 'get' });
+    // ★떠나기·열쇠 바꾸기 단추는 방을 읽기 전에 연결한다. 방을 못 읽어도(거절·끊김·서버 고장)
+    //   빠져나갈 단추는 살아 있어야 한다 — 전에는 실패 분기가 일찍 끝나며 단추까지 죽었다(함정 §20-1).
+    // ── 열쇠 바꾸기 (기존 비밀번호 변경 이전) ──
+    const kHead = document.getElementById('k-head');
+    const kBody = document.getElementById('k-body');
+    if (kHead && kBody) {
+      kHead.addEventListener('click', () => {
+        kBody.style.display = (kBody.style.display === 'none') ? 'block' : 'none';
+      });
+    }
+    const pwSave = document.getElementById('pw-save');
+    if (pwSave) {
+      pwSave.addEventListener('click', async () => {
+        const cur = document.getElementById('pw-cur');
+        const nw = document.getElementById('pw-new');
+        const nw2 = document.getElementById('pw-new2');
+        const msg = document.getElementById('pw-msg');
+        // ★오류에 붉은색을 쓰지 않는다. 기존 화면의 #a33은 네 번째 붉은 계열이었고
+        //   §3-17·§2-1-1에 양쪽 다 어긋났다. 옮기면서 걷어냈다 — 문구로만 알린다.
+        const say = (m) => { if (msg) msg.textContent = m; };
+        const c = cur ? cur.value : '', n = nw ? nw.value : '', n2 = nw2 ? nw2.value : '';
+        if (!c || !n) { say('지금 봉인과 새 봉인을 적으시오.'); return; }
+        if (n.length < 8) { say('새 봉인은 8자 이상이어야 하지.'); return; }
+        if (n !== n2) { say('새 봉인이 서로 다르구려.'); return; }
+
+        const label = pwSave.textContent;
+        pwSave.disabled = true; pwSave.textContent = '바꾸는 중';
+        try {
+          const res = await fetch('/.netlify/functions/change-password', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: await freshToken(), currentPassword: c, newPassword: n }),
+          });
+          const d = await res.json();
+          if (d.status === 'ok') {
+            say('봉인을 바꾸었소.');
+            if (cur) cur.value = ''; if (nw) nw.value = ''; if (nw2) nw2.value = '';
+            // ★바꾼 기기도 바로 로그아웃 → 입구. 새 봉인으로 물음표부터 다시 들어온다(마틴 12-20, 함정 §20-1).
+            //   새 로그인을 몰래 받아 두지 않는다 — 바꾼 기기와 다른 기기가 같은 규칙을 따르게.
+            leave(SAY.resealed);
+            return;
+          } else {
+            if (await leaveIfRejected()) return;   // 로그인이 이미 거절된 상태였다 — 입구로
+            // ★서버 detail을 그대로 뿌리지 않는다. 기존 화면은 그대로 출력했고
+            //   그러면 영문·기술 메시지가 사용자에게 노출된다(join은 통합 문구로 덮는데 반대였다).
+            say('봉인을 바꾸지 못했소. 지금 봉인이 맞는지 살펴보시오.');
+          }
+        } catch (e) {
+          say('거미가 길을 잃었군.');   // 공통 오류 세트 — 연결 끊김
+        }
+        pwSave.textContent = label; pwSave.disabled = false;
+      });
+    }
+
+    const out = document.getElementById('logout');
+    if (out) {
+      out.addEventListener('click', async () => {
+        out.textContent = '문을 닫는 중';
+        try { await supabase.auth.signOut(); } catch (e) {}
+        window.location.href = '/';
+      });
+    }
+
+    let data;
+    try { data = await callRoom({ action: 'get' }); }
+    catch (e) {
+      // 끊김 — 로그아웃시키지 않는다. 전에는 여기서 화면이 투명한 채 멈췄다. 이제 방을 보이게 해
+      // 아래의 떠나기·열쇠 단추가 눌리게 한다.
+      const g = document.getElementById('greet');
+      if (g) g.textContent = '거미가 길을 잃었군.';   // 공통 오류 세트 — 연결 끊김
+      root.style.opacity = '1';
+      return;
+    }
     if (data.status !== 'ok') {
+      if (isLeaving()) return;                        // 거절 — 입구로 가는 중
       const g = document.getElementById('greet');
       if (g) g.textContent = '안쪽이 조용하구려.';   // 공통 오류 세트 — 서버 무응답
       root.style.opacity = '1';
@@ -469,7 +547,9 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token: await freshToken(), action: 'unkeep', keep_id: id }),
       });
-      return res.json();
+      const r = await res.json();
+      if (!r || r.status !== 'ok') await leaveIfRejected();   // 함정 §20-1
+      return r;
     }
 
     function renderStash(list) {
@@ -890,60 +970,6 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
       });
     }
 
-    // ── 열쇠 바꾸기 (기존 비밀번호 변경 이전) ──
-    const kHead = document.getElementById('k-head');
-    const kBody = document.getElementById('k-body');
-    if (kHead && kBody) {
-      kHead.addEventListener('click', () => {
-        kBody.style.display = (kBody.style.display === 'none') ? 'block' : 'none';
-      });
-    }
-    const pwSave = document.getElementById('pw-save');
-    if (pwSave) {
-      pwSave.addEventListener('click', async () => {
-        const cur = document.getElementById('pw-cur');
-        const nw = document.getElementById('pw-new');
-        const nw2 = document.getElementById('pw-new2');
-        const msg = document.getElementById('pw-msg');
-        // ★오류에 붉은색을 쓰지 않는다. 기존 화면의 #a33은 네 번째 붉은 계열이었고
-        //   §3-17·§2-1-1에 양쪽 다 어긋났다. 옮기면서 걷어냈다 — 문구로만 알린다.
-        const say = (m) => { if (msg) msg.textContent = m; };
-        const c = cur ? cur.value : '', n = nw ? nw.value : '', n2 = nw2 ? nw2.value : '';
-        if (!c || !n) { say('지금 봉인과 새 봉인을 적으시오.'); return; }
-        if (n.length < 8) { say('새 봉인은 8자 이상이어야 하지.'); return; }
-        if (n !== n2) { say('새 봉인이 서로 다르구려.'); return; }
-
-        const label = pwSave.textContent;
-        pwSave.disabled = true; pwSave.textContent = '바꾸는 중';
-        try {
-          const res = await fetch('/.netlify/functions/change-password', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token: await freshToken(), currentPassword: c, newPassword: n }),
-          });
-          const d = await res.json();
-          if (d.status === 'ok') {
-            say('봉인을 바꾸었소.');
-            if (cur) cur.value = ''; if (nw) nw.value = ''; if (nw2) nw2.value = '';
-          } else {
-            // ★서버 detail을 그대로 뿌리지 않는다. 기존 화면은 그대로 출력했고
-            //   그러면 영문·기술 메시지가 사용자에게 노출된다(join은 통합 문구로 덮는데 반대였다).
-            say('봉인을 바꾸지 못했소. 지금 봉인이 맞는지 살펴보시오.');
-          }
-        } catch (e) {
-          say('거미가 길을 잃었군.');   // 공통 오류 세트 — 연결 끊김
-        }
-        pwSave.textContent = label; pwSave.disabled = false;
-      });
-    }
-
-    const out = document.getElementById('logout');
-    if (out) {
-      out.addEventListener('click', async () => {
-        out.textContent = '문을 닫는 중';
-        try { await supabase.auth.signOut(); } catch (e) {}
-        window.location.href = '/';
-      });
-    }
   }
 
   function renderPile(door) {
