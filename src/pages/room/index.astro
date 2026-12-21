@@ -61,16 +61,25 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
           </div>
         </section>
 
+        <!-- ★벽 순서는 이 칸들의 data-face가 정한다 — 굴리는 코드(RING·사선)는 자리 이름만 돈다.
+             › 를 누르면 정면 → 오른쪽 → 등 뒤 → 왼쪽. 그래서 순서를 바꿀 때는 엔진이 아니라
+             내용을 어느 자리 칸에 넣느냐를 바꾼다 [운영자 결정, 12-21 — 사선 엔진은 건드리지 않는다].
+             12-21 순서: 거는 벽(정면) → 전시하는 벽(오른쪽) → 만드는 벽(등 뒤) → 남과 이어지는 벽(왼쪽).
+             문 벽이 정면 왼쪽에 와야 첫째 벽에서 한 번에 닿는다 [운영자, 12-21]. 그 전에는 문 벽이 등 뒤였다.
+             ★rooms.last_face는 자리 이름을 저장한다 — 12-21 전에 back/left로 저장된 방은
+             다음에 열 때 바뀐 벽(만드는/문)에서 열린다. 오류는 아니다. -->
         <section class="wall back" data-face="back">
           <div class="inner">
-            <h2 class="w-name">문이 둘인 벽</h2>
-            <div class="pile" id="pile"></div>
+            <h2 class="w-name">만드는 벽</h2>
           </div>
         </section>
 
         <section class="wall left" data-face="left">
           <div class="inner">
-            <h2 class="w-name">만드는 벽</h2>
+            <!-- 이름은 임시다 [운영자, 12-21 — 문구는 나중에 한꺼번에 본다]. 「내 방 설계」 §4의 이름을 따랐다.
+                 전 이름 "문이 둘인 벽"은 나가는 문(로그아웃)을 벽에서 빼기(09-06) 전의 것이었다. -->
+            <h2 class="w-name">남과 이어지는 벽</h2>
+            <div class="pile" id="pile"></div>
           </div>
         </section>
 
