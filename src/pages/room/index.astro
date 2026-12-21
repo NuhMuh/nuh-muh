@@ -145,6 +145,16 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
   .greet { position: absolute; top: 0; left: var(--mx); height: var(--my-top); z-index: 20;
     display: flex; align-items: center; margin: 0;
     font-family: 'EB Garamond', serif; font-style: italic; font-size: 0.95rem; color: var(--ink-soft); }
+  /* ★긴 닉네임(최대 20자)의 인사말이 좁은 창에서 가운데 엠블럼(.seal) 밑까지 닿았다
+     (12-20 실측: 잉크병 없을 때 약 950px 이하, 잉크병이 뜨면 약 1050px 이하. 큐 12).
+     ① 좁은 창에서는 인사말 글씨가 창 폭을 따라 모두 함께 줄어든다 — "좁은 화면은 넓은 화면을 줄인 것이지,
+        덜어낸 다른 화면이 아니다"(운영자 09-26). 긴 이름만 따로 줄이거나 접는 안도 있었으나 운영자가 이것을 골랐다(12-21).
+        1.45vw = 20자 닉네임이 721px(인사말이 보이는 가장 좁은 폭)에서 한 줄에 들어가는 크기. 약 1050px 위는 0.95rem 그대로.
+     ② 안전망 — 오른쪽 끝을 엠블럼 앞에서 멈춘다: 화면 가운데 − 엠블럼 반폭(60px 높이일 때 약 26px) − 틈 1rem.
+        잉크병이 떠서 왼쪽이 밀린 좁은 창에서만 실제로 걸리고, 그때는 "님," 뒤에서 두 줄로 접힌다.
+        엠블럼 높이·자리를 바꾸면 이 숫자도 같이 본다. */
+  .greet { font-size: min(0.95rem, 1.45vw);
+    right: calc(50% + 26px + 1rem); line-height: 1.35; word-break: keep-all; overflow-wrap: anywhere; }
   /* ★운영자에게만 왼쪽 위에 잉크병(발행소 단추, QuillButton.astro)이 화면에 붙어 뜬다.
      인사말의 왼쪽 끝(--mx = 4vw)이 잉크병 폭 안에 들어가 721~1919px 폭 전부에서 겹쳤다(12-20 실측, 큐 2).
      잉크병을 옮기면 모든 화면이 바뀌므로, 잉크병이 떴을 때만 인사말을 잉크병 오른쪽으로 민다 —
