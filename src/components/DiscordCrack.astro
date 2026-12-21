@@ -1,7 +1,11 @@
 ---
-const DISCORD_URL = "https://discord.gg/zSzuk2rp8T";
+// 균열은 더 이상 디스코드 초대 링크가 아니다 [운영자 결정, 12-21: "디스코드 링크랑 균열 연결 끊자"].
+// href·target·rel만 뺐다 — 모양·등장 연출·로그인한 사람에게만 보이는 것은 그대로 둔다.
+// href가 없는 <a>는 눌러도 아무 데로도 가지 않고, 탭 키 초점에서도 빠진다.
+// 태그를 <a>로 둔 까닭: 바꾸면 화면 읽기·초점을 다시 정해야 하는데, 그건 운영자 판단을 받고 한다.
+// (주석을 머리말에 둔 까닭: HTML 주석은 페이지에 그대로 실려 방문자에게 보인다.)
 ---
-<a href={DISCORD_URL} class="crk" id="discord-crack" target="_blank" rel="noopener" aria-label="???">
+<a class="crk" id="discord-crack" aria-label="???">
   <div class="crk-inner">
     <!-- 목구멍: 굵은 흑백 최면 나선 -->
     <div class="crk-throat">
