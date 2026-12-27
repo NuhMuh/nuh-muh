@@ -476,14 +476,16 @@ import '../../styles/room-writing.css';
       return null;
     }
     // 글 서버. last는 화면이 꺼지는 순간의 저장이다 — 그때는 열쇠를 기다릴 틈이 없어 방금 얻어 둔 것을 쓴다(§20의 예외).
-    // keepalive라서 창이 닫혀도 보내던 것이 끝까지 간다.
+    // keepalive는 창이 닫혀도 보내던 것을 끝까지 보내 달라는 부탁이다. 보장은 아니라서 desk.js가 이 브라우저에도 적어 둔다.
     let nearToken = null;
     async function primeToken() { nearToken = await freshToken(); }
     async function callWriting(payload, last) {
       if (!last || !nearToken) await primeToken();
+      const body = JSON.stringify(Object.assign({ token: nearToken }, payload));
       const res = await fetch('/.netlify/functions/writing', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: !!last,
-        body: JSON.stringify(Object.assign({ token: nearToken }, payload)),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body,
+        // 쓰던 글은 늘 이렇게 보낸다. 64KB를 넘으면 브라우저가 거절하므로 긴 것은 뺀다(한글 한 자가 3바이트).
+        keepalive: payload.action === 'draft' && body.length < 15000,
       });
       const data = await res.json();
       if (!data || data.status === 'error') await leaveIfRejected();   // 함정 §20-1

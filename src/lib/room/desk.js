@@ -8,6 +8,9 @@
 //   "뒤로"는 kept로 돌아간다. kept가 없으면 고치던 원래 글로, 그것도 없으면(처음 쓰던 글) 통째로 버린다.
 //   ★처음 쓰던 글이라도 전에 저절로 저장된 것을 다시 연 것이면, 이번에 바꾼 것만 버린다 [제이크 잠정] —
 //     창이 닫혀 살아남은 글을 열어 보고 "뒤로"를 눌렀다고 그 글까지 버리면 안 된다.
+//   ★서버가 답하기까지 2~4초 걸린다(12-27 미리보기 실측). 그 사이 창이 닫히면 보내던 것이 끊겨 마지막 글이 사라졌다
+//     [운영자 실물, 아이폰]. 그래서 아직 서버에 못 남긴 글만 이 브라우저에도 적어 두고, 서버에 남으면 바로 지운다.
+//     브라우저 저장소를 쓰는 까닭과 경계는 함정 §21 — 작성 중 원고만, 판정에 쓰는 것은 넣지 않는다.
 //   ★다른 기기에서 더 쓴 글은 덮지 않는다(서버가 stale로 답한다). 여기서 쓴 것을 따로 둔 글로 남긴다.
 import { el, btn, still, many, noteNodes, bodyOf, same, wrote } from './pieces.js';
 import { MAX, TITLE_MAX, noteLength, noteText, titleLength, whyNot } from '../../../netlify/functions/_writing.mjs';
@@ -33,7 +36,7 @@ const T = {
   keptStays: '전에 책상에 둔 글은 그대로 있소.', beforeStays: '전에 쓴 데까지는 그대로 있소.', pieceStays: (shelf) => (shelf ? '선반' : '가방') + '의 글은 그대로 있소.',
   doDrop: '버리고 돌아간다', stay: '계속 쓴다',
   bagged: '가방에 들어갔소.', baggedSub: '선반에 올리기 전에는 그대만 보오.', bagChanged: '가방의 글이 바뀌었소.', shelfChanged: '선반의 글이 바뀌었소.', shelfSub: '있던 자리에 그대로 놓여 있소.',
-  offline: '지금은 저장이 안 되오. 이어지면 다시 남기겠소. 그때까지 창을 닫지 마시오.',
+  offline: '지금은 저장이 안 되오. 이어지면 다시 남기겠소.',
   forked: '다른 데서도 이 글을 썼소. 여기서 쓴 것은 따로 두겠소.', newer: '다른 데서 더 쓴 것을 가져왔소.', elsewhere: '이 글은 다른 데서 이미 마쳤소.',
   missing: '담은 것 가운데 가방에서 빠진 것이 있소.', failed: '무언가 어긋났소.', lost: '거미가 길을 잃었군.',
 };
@@ -92,21 +95,55 @@ export function mountDesk({ dk, deskBtn, root, call, primeToken, isRolling, fit,
   // 남길 것이 있는가. 고치러 왔다가 아무것도 안 바꿨거나, 작품만 고르고 한 자도 안 적었으면 없다.
   const worth = (d) => { const p = origin(d); return p ? !same(d, p) : !!d.items.length || wrote(d); };
 
+  // 아직 서버에 못 남긴 글을 이 브라우저에 적어 둔다. 방마다 자리가 달라 같은 컴퓨터의 다른 회원에게는 안 보인다.
+  const KEY = () => 'nm-room-draft-' + data().room;
+  const stow = (d) => { if (d.done || !data().room) return; try { localStorage.setItem(KEY(), JSON.stringify({ id: d.id, rev: d.rev, bundle: d.bundle, kept: d.kept, sent: d.sent || null, piece: bodyOf(d) })); } catch (e) { /* 저장소가 막힌 브라우저 — 서버 저장만으로 간다 */ } };
+  const unstow = () => { try { localStorage.removeItem(KEY()); } catch (e) { /* 위와 같다 */ } };
+  // 보냈는데 답을 못 받은 것(d.sent)이 실은 들어갔는지 확인한다. 안 보고 다시 보내면 자기 글을 남의 것으로 알고 둘로 가른다.
+  async function settle(d) {
+    const r = await call({ action: 'get' });
+    if (!r || r.status !== 'ok') throw new Error('no answer');
+    const x = r.drafts.find((x) => (d.id ? x.id === d.id : (x.bundle || null) === (d.bundle || null)) && JSON.stringify(bodyOf(x.live)) === d.sent);
+    if (x) { d.id = x.id; d.rev = x.rev; d.kept = x.kept || d.kept; d.synced = d.sent; }
+    d.sent = null;
+  }
+  // 창이 갑자기 닫혀 이 브라우저에만 남은 글을 서버로 옮긴다. 방을 열 때마다 본다.
+  let saving = null;
+  const recover = () => { if (!saving) saving = bring().finally(() => { saving = null; }); return saving; };
+  async function bring() {
+    if (cur) return;
+    let b = null;
+    try { b = JSON.parse(localStorage.getItem(KEY())); } catch (e) { b = null; }
+    if (!b || !b.piece) return;
+    const w = data().works.find((x) => x.id === b.piece.work);
+    const d = { ...b.piece, workTitle: w ? w.title : '', id: b.id, rev: b.rev, bundle: b.bundle, kept: b.kept, sent: b.sent, synced: '' };
+    const how = await queue(() => send(d));
+    if (how === 'ok' || how === 'fork') unstow();
+    if (how === 'fork') tell(T.forked);
+  }
+
   // 결과: 'ok' / 'fork'(다른 데서 더 써서 따로 두었다) / 'failed' / 'lost'
   async function send(d, put, last) {
     if (d.done || (!put && !dirty(d)) || (!d.id && !worth(d))) return 'ok';
-    const body = JSON.stringify(bodyOf(d));
-    let r = null;
+    let r = null, body = '';
     try {
+      if (d.sent) {
+        if (last) return 'lost';           // 떠나는 순간이라 확인할 틈이 없다. 이 브라우저에 적어 둔 것이 남는다
+        await settle(d);
+        if (!put && !dirty(d)) { if (d === cur) { unstow(); setOff(false); } return 'ok'; }
+      }
+      body = JSON.stringify(bodyOf(d)); d.sent = body;
+      if (d === cur) stow(d);
       r = await call({ action: 'draft', draft_id: d.id, rev: d.rev, bundle_id: d.id ? undefined : d.bundle || undefined, put: !!put, piece: bodyOf(d) }, last);
     } catch (e) { r = null; }
+    if (r) d.sent = null;                  // 답을 받았으니 들어갔는지 아닌지 안다
     if (r && r.status === 'ok') {
       d.id = r.id; d.rev = r.rev; d.synced = body;
       if (put) d.kept = JSON.parse(body);
       const list = drafts(), i = list.findIndex((x) => x.id === d.id);
       if (i >= 0) list.splice(i, 1);
       list.unshift(d);                     // 마지막에 쓴 것이 맨 앞이다
-      if (d === cur) setOff(false);
+      if (d === cur) { setOff(false); if (dirty(d)) stow(d); else unstow(); }
       return 'ok';
     }
     if (r && r.status === 'stale') {
@@ -122,6 +159,7 @@ export function mountDesk({ dk, deskBtn, root, call, primeToken, isRolling, fit,
     clearTimeout(timer);
     const d = cur;
     if (!d) return;
+    if (dirty(d) && (d.id || worth(d))) stow(d);
     timer = setTimeout(async () => {
       const how = await queue(() => send(d));
       if (d !== cur) return;
@@ -303,7 +341,7 @@ export function mountDesk({ dk, deskBtn, root, call, primeToken, isRolling, fit,
       if (!r) return 'lost';
       if (r.status !== 'ok') return r.status === 'stale' ? 'stale' : 'failed';
     }
-    d.done = true;
+    d.done = true; if (d === cur) unstow();
     const i = drafts().findIndex((x) => x.id === d.id); if (d.id && i >= 0) drafts().splice(i, 1);
     return 'ok';
   });
@@ -400,7 +438,7 @@ export function mountDesk({ dk, deskBtn, root, call, primeToken, isRolling, fit,
       } else how = await queue(async () => 'ok').then(() => scrap(d));      // 떠나 있던 저장이 끝난 뒤에 지운다
       if (how === 'lost' || how === 'failed') { tell(how === 'lost' ? T.lost : T.failed); write(d); return; }
       if (how === 'fork' || how === 'stale') tell(how === 'fork' ? T.forked : T.newer);
-      cur = null; picks = [];
+      unstow(); cur = null; picks = [];
       if (backFrom === 'wall') leave(); else if (backFrom === 'first') first(); else (free ? works : pick)();
       if (how !== 'ok') refresh();
     };
@@ -422,6 +460,7 @@ export function mountDesk({ dk, deskBtn, root, call, primeToken, isRolling, fit,
     if (!worth(d)) how = d.id ? await queue(async () => 'ok').then(() => scrap(d)) : 'ok';   // 남길 것이 없다
     else how = await queue(() => send(d, true));
     if (how === 'failed' || how === 'lost') { tell(how === 'lost' ? T.lost : T.failed); later(RETRY_AFTER); return; }
+    unstow();
     if (how === 'fork') tell(T.forked);
     leave();
     if (how !== 'ok') refresh();
@@ -443,7 +482,7 @@ export function mountDesk({ dk, deskBtn, root, call, primeToken, isRolling, fit,
       tell(r ? T.failed : T.lost); if (r) refresh();
       return;
     }
-    d.done = true; cur = null; picks = []; at = '';
+    d.done = true; cur = null; picks = []; at = ''; unstow();
     const i = drafts().findIndex((x) => x.id === d.id); if (d.id && i >= 0) drafts().splice(i, 1);
     if (!cameFrom && was) cameFrom = r.id;
     show('dn', el('div', 'sh', h2(side ? T.shelfChanged : was ? T.bagChanged : T.bagged), el('p', '', side ? T.shelfSub : T.baggedSub)), btn('b', leave, T.leave));
@@ -579,6 +618,7 @@ export function mountDesk({ dk, deskBtn, root, call, primeToken, isRolling, fit,
   return {
     sit,
     sitting: () => sitting,
+    recover,
     stamp: () => stamp,
     setMirror(on) { mirror = on; deskBtn.inert = on; drawDesk(); },
     // 서버에서 새로 받은 뒤. from은 부름이 떠날 때의 stamp다 — 그 사이 여기서 저장했으면 받은 것이 옛것이다.

@@ -105,7 +105,7 @@ export default async (req) => {
     kept.sort((a, b) => (a.at < b.at ? 1 : -1));
     // 선반은 새로 올린 것이 맨 앞(§5-7), 가방은 새로 쓴 것이 맨 앞이다.
     const newest = (key) => (a, b) => (a[key] === b[key] ? b.id - a.id : (a[key] < b[key] ? 1 : -1));
-    return json({ status: 'ok', works: works, kept: kept,
+    return json({ status: 'ok', room: room.id, works: works, kept: kept,
       shelf: pieces.filter((p) => p.shelf).sort(newest('raised')),
       bag: pieces.filter((p) => !p.shelf).sort(newest('at')),
       drafts: drafts.data.map((d) => ({ id: d.id, bundle: d.bundle_id, live: d.live, kept: d.kept, rev: d.rev, at: d.updated_at })) });

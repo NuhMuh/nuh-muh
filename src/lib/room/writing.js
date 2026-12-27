@@ -51,6 +51,8 @@ export function mountWriting({ call, primeToken, isRolling, fit, draw, root, she
     const works = new Map(r.works.map((w) => [w.id, w.title]));
     r.drafts = r.drafts.map((d) => ({ id: d.id, rev: d.rev, bundle: d.bundle, at: d.at, kept: d.kept, ...tidyDraft(d.live, works, r) }));
     data = r;
+    await desk.recover();                // 창이 갑자기 닫혀 못 남긴 글이 있으면 먼저 옮긴다. 없으면 바로 지나간다
+    if (mine !== turn) return true;
     if (desk.sitting()) owed = true; else shelf.set(r.shelf, freshId);
     drawBag();
     desk.refreshed(stamp);
