@@ -13,6 +13,8 @@
 // ★모양은 운영자와 제이크가 이 자리에서 조율해 정한다(운영자 판정, 2026-09-03).
 //   앨리에게 넘기지 않는다. 정해진 것은 인수인계에 남긴다.
 import BaseLayout from '../../layouts/BaseLayout.astro';
+// 선반·책상·가방의 글 — 스크립트가 만드는 요소라 스코프 밖의 파일로 둔다(함정 §23).
+import '../../styles/room-writing.css';
 ---
 <BaseLayout title="방 — Nuh-Muh">
   <div class="room" id="room" style="opacity:0;">
@@ -71,6 +73,12 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
         <section class="wall back" data-face="back">
           <div class="inner">
             <h2 class="w-name">만드는 벽</h2>
+            <!-- 왼쪽 위 낙서 자리는 비워 둔다 — 아직 없는 것을 약속하지 않는다(짧은 글 공사 지시서 §3).
+                 책상과 선반의 안은 lib/room/writing.js가 그린다. -->
+            <div class="mw">
+              <div class="mw-l"><div class="spot"></div><button type="button" class="desk" id="desk" aria-label="책상"></button></div>
+              <div class="shelf" id="shelf" role="group" aria-label="선반"></div>
+            </div>
           </div>
         </section>
 
@@ -87,6 +95,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
           <div class="inner">
             <h2 class="w-name">짐 가방</h2>
             <p class="w-sub">여기 둔 것은 남에게 보이지 않소.</p>
+            <div id="bag"></div>
             <div class="stash" id="stash"></div>
           </div>
         </section>
@@ -129,6 +138,11 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
       </section>
     </div>
   </div>
+
+  <!-- 책상 앞에 앉으면 화면 전체를 덮는 것. ★방(.room) 밖에 둔다 — 앉을 때 방이 커지며 다가오는데 안에 있으면 함께 커진다. -->
+  <div class="dk" id="dk" role="dialog" aria-modal="true" aria-label="책상" hidden><div class="dk-col"><div class="dk-in"></div></div></div>
+  <!-- 잠깐 떴다 사라지는 한 줄 알림. 책상 위에서도 보여야 해서 방 밖에 둔다. -->
+  <p class="say" id="say" role="status"></p>
 </BaseLayout>
 
 <style>
@@ -406,6 +420,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
   .room.is-mirror #t-down { display: none; }                        /* 짐 가방 — 안 내놓은 것 */
   .room.is-mirror #pile { display: none; }                          /* 주인장이 놓고 간 것 — 나만 본다(§5-10) */
   .room.is-mirror .below { display: none; }                         /* 각주 — 발자취·계정 관리(§5-4 승인) */
+  .room.is-mirror :global(.sheet .do) { display: none; }             /* 고친다·내린다. 쓰던 글과 빈자리는 writing.js의 setMirror가 숨긴다 */
   .room.is-mirror .frames :global(.fr) { cursor: default; pointer-events: none; }
 
   /* 좁은 화면 — 벽이 화면 폭을 넘지 않게. 원근은 더 짧게 잡아 깊이를 유지한다. */
@@ -429,6 +444,8 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
   import { mountFrames } from '../../lib/room/frames.js';
   // 지도는 따로 둔 파일이 그린다 — 계산은 서버(room.js), 여기는 그리기만(내 방 2차-② ⑦).
   import { drawMap } from '../../lib/room/map.js';
+  // 만드는 벽의 선반·책상과 가방의 글(짧은 글 공사). 서버 함수도 따로다 — 실패해도 방은 열린다.
+  import { mountWriting } from '../../lib/room/writing.js';
   // 로그인이 거절되면 입구로 보낸다 — 끊김과 가른다(함정 §20-1).
   import { leaveIfRejected, isLeaving, leave, SAY } from '../../lib/session-guard.js';
 
@@ -457,6 +474,20 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
         if (r && r.session) return r.session.access_token;
       } catch (e) {}
       return null;
+    }
+    // 글 서버. last는 화면이 꺼지는 순간의 저장이다 — 그때는 열쇠를 기다릴 틈이 없어 방금 얻어 둔 것을 쓴다(§20의 예외).
+    // keepalive라서 창이 닫혀도 보내던 것이 끝까지 간다.
+    let nearToken = null;
+    async function primeToken() { nearToken = await freshToken(); }
+    async function callWriting(payload, last) {
+      if (!last || !nearToken) await primeToken();
+      const res = await fetch('/.netlify/functions/writing', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: !!last,
+        body: JSON.stringify(Object.assign({ token: nearToken }, payload)),
+      });
+      const data = await res.json();
+      if (!data || data.status === 'error') await leaveIfRejected();   // 함정 §20-1
+      return data;
     }
     async function callRoom(payload) {
       const res = await fetch('/.netlify/functions/room', {
@@ -603,10 +634,15 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
           const r = await unkeep(k.id);
           // ★빼면 지도의 점도 사라져야 한다(완료 확인 14) — 방을 다시 읽어 가방·액자·지도를 함께 새로 그린다.
           if (r.status === 'ok') { box.remove(); document.dispatchEvent(new CustomEvent('nm:room-changed')); }
+          else if (r.detail === 'in bundle') {
+            // 선반 칸에 든 담기는 못 뺀다 — 어느 글에 들어 있는지 말해 준다(「내 방 설계」 §5-B-1).
+            out.textContent = '빼기'; why.textContent = writing.whereIs(r.bundles);
+          }
           else out.textContent = '무언가 어긋났소';
         });
         foot.appendChild(out);
-        box.appendChild(t); box.appendChild(foot); el.appendChild(box);
+        const why = document.createElement('p'); why.className = 'kp-msg'; why.setAttribute('role', 'status');
+        box.appendChild(t); box.appendChild(foot); box.appendChild(why); el.appendChild(box);
       });
     }
     renderTrace(data.trace || []);
@@ -620,7 +656,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
     frames.render(data.items || []);
     drawMap(document.getElementById('map'), data.map);
     // 가방의 빼기는 이 자리 밖(가방 그리는 곳)에 있다 — 서로 이름을 안 불러도 되게 신호로 다시 읽기를 부른다.
-    document.addEventListener('nm:room-changed', () => { reload(); });
+    document.addEventListener('nm:room-changed', () => { reload(); writing.refresh(); });
     async function reload() {
       const fresh = await callRoom({ action: 'get' });
       if (!fresh || fresh.status !== 'ok') return;
@@ -654,6 +690,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
         mirrorOn = on;
         root.classList.toggle('is-mirror', on);
         if (framesBox) framesBox.inert = on;
+        writing.setMirror(on);
         mirrorBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
         mirrorBtn.disabled = false;
       });
@@ -975,6 +1012,15 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
     // ★방향키는 벽을 굴리지 않는다 — 브라우저 기본 동작(위아래 페이지 스크롤)에 맡긴다
     //   [운영자 결정, 09-25]. 벽이 글만큼 길어진 뒤(2차-①) 아래 키가 짐 가방으로 굴려
     //   읽어 내려가던 사람을 가방으로 보냈다. 벽 굴리기는 화면 버튼으로만 한다.
+
+    // ── 만드는 벽 — 선반과 책상 (짧은 글 공사, 12-27) ──
+    // 굴림·높이 코드는 건드리지 않고 불러 쓰기만 한다. 방을 다 켠 뒤에 부른다 — 늦거나 실패해도 방이 기다리지 않게.
+    const writing = mountWriting({
+      call: callWriting, primeToken: primeToken, isRolling: () => rolling, fit: fit, draw: draw, root: root,
+      shelfBox: document.getElementById('shelf'), bagBox: document.getElementById('bag'), deskBtn: document.getElementById('desk'),
+      dk: document.getElementById('dk'), layer: document.getElementById('pc-layer'), say: document.getElementById('say'),
+    });
+    writing.refresh();
 
     // ── 문패 ──
     const pSave = document.getElementById('plate-save');
