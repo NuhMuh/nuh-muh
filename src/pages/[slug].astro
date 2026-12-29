@@ -1,6 +1,7 @@
 ---
 export const prerender = false;
 import BaseLayout from '../layouts/BaseLayout.astro';
+import SiteFoot from '../components/SiteFoot.astro';
 import { createClient } from '@supabase/supabase-js';
 
 const supabase = createClient(
@@ -53,6 +54,8 @@ const dateStr = article.created_at ? new Date(article.created_at).toLocaleDateSt
       <p class="art-work">이 글은 「{article.work}」에 대한 글입니다.</p>
     )}
   </article>
+  <!-- 글로 바로 들어오는 사람도 처리방침을 찾을 수 있게. art-wrap 밖에 둔다 — "통째로 담기"는 그 안의 끝에 붙는다 -->
+  <SiteFoot />
 </BaseLayout>
 
 <style>
