@@ -19,6 +19,13 @@
           <input type="password" id="join-pass" placeholder="봉인 암호" autocomplete="off" required />
           <p class="join-hint">봉인 암호는 8자 이상.</p>
         </div>
+        <div class="join-age">
+          <!-- 이 문장은 하오체로 바꾸지 않는다 — 본인이 확인하는 말이라 뜻이 하나로 읽혀야 한다(캐서린).
+               생년월일은 받지 않는다. 칸은 늘 비어 있는 채로 보인다. -->
+          <label class="join-age-label"><input type="checkbox" id="join-age" autocomplete="off" required /><span>만 14세 이상입니다.</span></label>
+          <!-- 새 탭 — 같은 탭이면 적던 것이 사라진다 -->
+          <a class="join-policy" href="/privacy" target="_blank" rel="noopener">개인정보 처리방침 보기</a>
+        </div>
         <button type="submit" class="join-submit" id="join-submit">봉인한다</button>
       </form>
       <p class="join-msg" id="join-msg"></p>
@@ -38,9 +45,12 @@
     transition: max-height 0.7s cubic-bezier(0.5, 0, 0.3, 1);
     padding: 0 1.2rem;
   }
-  /* 1단계: 공간만 열림 (종이는 아직 clip으로 숨겨짐) */
+  /* 1단계: 공간만 열림 (종이는 아직 clip으로 숨겨짐)
+     ★높이를 여기 숫자로 적지 않는다. 700px로 막아 두었더니 종이가 588px에서 멈춰
+       오류 문장이 잘렸다(12-29 앨리 실측). 스크립트가 종이를 재서 열고, 다 열리면 제한을 푼다.
+     ★align-items가 기본값(stretch)이면 종이가 닫힌 높이(0)에 맞춰 눌려 잰 값이 틀린다. */
   .join-scroll.space {
-    max-height: 700px;
+    align-items: flex-start;
     padding: 2rem 1.2rem 5rem;
   }
 
@@ -100,6 +110,34 @@
   }
   .join-form input:focus { border-color: var(--mark); }
   .join-form input::placeholder { color: var(--ink-faint); font-style: italic; }
+  /* 만 14세 칸 — 잉크색 직각 네모. 빠뜨렸을 때도 붉게 하지 않는다. */
+  .join-age { display: flex; flex-direction: column; align-items: center; gap: 0.1rem; margin-top: 0.4rem; }
+  .join-age-label {
+    display: flex; align-items: center; justify-content: center; gap: 0.6rem;
+    min-height: 44px; padding: 0 0.6rem;
+    font-family: 'Noto Serif KR', serif; font-size: 0.98rem;
+    color: var(--ink); cursor: pointer;
+  }
+  .join-form .join-age-label input {
+    appearance: none; -webkit-appearance: none;
+    flex: none; width: 20px; height: 20px; padding: 0; margin: 0;
+    border: 1px solid var(--ink); border-radius: 0;
+    display: grid; place-content: center; cursor: pointer;
+  }
+  .join-form .join-age-label input:focus { border-color: var(--ink); }
+  .join-form .join-age-label input:focus-visible { outline: 2px solid var(--rule-strong); outline-offset: 2px; }
+  .join-form .join-age-label input::before {
+    content: ''; width: 6px; height: 11px;
+    border: solid var(--ink); border-width: 0 2px 2px 0;
+    transform: translateY(-1.5px) rotate(45deg) scale(0);
+  }
+  .join-form .join-age-label input:checked::before { transform: translateY(-1.5px) rotate(45deg); }
+  .join-policy {
+    font-family: 'Noto Serif KR', serif; font-size: 0.82rem; font-weight: 500; line-height: 1.75;
+    color: var(--ink);
+    text-decoration: underline; text-decoration-color: var(--rule-strong);
+    text-decoration-thickness: 1px; text-underline-offset: 4px;
+  }
   .join-submit {
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.7rem; letter-spacing: 0.25em; text-transform: uppercase;
@@ -122,6 +160,8 @@
     font-family: 'Noto Serif KR', serif;
     font-size: 0.95rem; line-height: 1.7; color: var(--ink-faint);
     margin-top: 1.2rem; min-height: 1.2em; word-break: keep-all;
+    scroll-margin: 1rem;     /* 이 문장으로 화면을 옮길 때 화면 끝에 붙지 않게 */
+    white-space: pre-line;   /* 문장 사이에서만 줄을 바꾼다 (AGE_MSG의 줄바꿈) */
   }
   /* 공통 오류 세트의 재시도 버튼 — 오류에 붉은색을 쓰지 않는다(잉크색 유지) */
   .join-retry {
@@ -140,17 +180,29 @@
     const trigger = document.getElementById('signup-box');
     if (!section || !trigger) return;
 
+    const paper = document.getElementById('scroll-paper');
+    // 종이의 위쪽에 맞춰 멈춘다. 페이지 맨 아래로 보내면 그 아래 낙관과 링크만큼 종이 제목이 화면 밖으로 밀린다.
+    function scrollToPaper() {
+      window.scrollTo({ top: paper.getBoundingClientRect().top + window.scrollY - 20, behavior: 'smooth' });
+    }
+
     trigger.addEventListener('click', function () {
-      // 1단계: 빈 공간 열기
+      // 이미 펼쳤으면 다시 접었다 펴지 않고 그 자리로만 데려간다
+      if (section.classList.contains('space')) { scrollToPaper(); return; }
+      // 1단계: 빈 공간 열기 — 종이 높이를 재서 그만큼만 연다
       section.classList.add('space');
       section.setAttribute('aria-hidden', 'false');
+      const pad = getComputedStyle(section);
+      section.style.maxHeight = (paper.offsetHeight + parseFloat(pad.paddingTop) + parseFloat(pad.paddingBottom)) + 'px';
       // 공간 펼침(0.7s)이 끝난 뒤 스크롤 — 페이지가 다 길어진 후라야 끝까지 감
       setTimeout(function () {
-        window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+        // 높이 제한을 푼다 — 나중에 오류 문장이나 "다시" 버튼이 나와도 종이가 따라 길어진다
+        section.style.maxHeight = 'none';
+        scrollToPaper();
       }, 750);
       // 2단계: 스크롤 도착 후 종이 펼침
       setTimeout(function () {
-        window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+        scrollToPaper();
         section.classList.add('unfurl');
       }, 1500);
     });
@@ -175,6 +227,7 @@
       });
     }
     const passEl = document.getElementById('join-pass');
+    const ageEl = document.getElementById('join-age');
     const submitBtn = document.getElementById('join-submit');
 
     if (form) {
@@ -186,6 +239,8 @@
         server:  '안쪽이 조용하구려.',     // 서버 무응답·5xx·타임아웃
         unknown: '무언가 어긋났소.',       // 파싱 실패·정체불명
       };
+      // 화면과 서버가 같은 말을 한다 — 어느 쪽이 막아도 사람에게는 같은 일이다.
+      var AGE_MSG = '만 14세 이상이어야 열쇠를 받을 수 있소.\n맞거든 위의 칸에 표시하시오.';
       var retryBtn = document.getElementById('join-retry');
       function showRetry(on) { if (retryBtn) retryBtn.style.display = on ? '' : 'none'; }
 
@@ -199,6 +254,7 @@
         if (!emailRe.test(emailEl.value.trim())) return { el: emailEl, msg: '올바른 주소가 아니군.' };
         if (!nickEl.value.trim()) return { el: nickEl, msg: '어떻게 부르면 좋겠소?' };
         if (!passEl.value) return { el: passEl, msg: '봉인 암호를 정하시오.' };
+        if (!ageEl.checked) return { el: ageEl, msg: AGE_MSG };
         return null;
       }
 
@@ -209,7 +265,13 @@
         var bad = validateLocal();
         if (bad) {
           msg.textContent = bad.msg;
-          bad.el.focus();
+          if (bad.el === ageEl) {
+            // 이 칸은 자판이 안 뜨므로 화면을 칸이 아니라 아래쪽 문장에 맞춘다 — 작은 폰에서 문장이 화면 밖에 남지 않게.
+            ageEl.focus({ preventScroll: true });
+            msg.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          } else {
+            bad.el.focus();
+          }
           return;
         }
 
@@ -232,6 +294,7 @@
                 email: emailEl.value,
                 password: passEl.value,
                 nickname: nickEl.value,
+                age14: ageEl.checked,
               }),
             });
             if (!res.ok) {
@@ -350,6 +413,8 @@
             + '<a href="mailto:desk@nuh-muh.com?subject=%EC%9E%98%EB%AA%BB%EB%90%9C%20%ED%8E%B8%EC%A7%80" style="color:inherit;">desk@nuh-muh.com</a>';
         } else if (result === 'weak_password') {
           msg.textContent = '암호는 8자 이상이어야 하지.';
+        } else if (result === 'age_unchecked') {
+          msg.textContent = AGE_MSG;
         } else if (result === 'no_nickname') {
           msg.textContent = '어떻게 부르면 좋겠소?';
         } else if (result === 'bad_nickname') {

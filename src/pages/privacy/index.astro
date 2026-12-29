@@ -1,0 +1,35 @@
+---
+// 개인정보 처리방침 — 로그인 없이 누구나 여는 한 페이지 (개인정보 보호법 제30조).
+//
+// ★글은 여기 적지 않고 src/policy/의 md 파일에 둔다. 캐서린이 쓴 글을 손으로 태그에 옮기면
+//   옮기다 빠지거나 바뀐 것을 아무도 모른다. md로 두면 원본과 글자 단위로 견줄 수 있다.
+// ★글을 고칠 때는 이 파일을 덮어쓰지 않는다. 새 시행일로 md를 하나 더 만들고 아래 불러오는 줄을 바꾼다.
+//   10번에 "지난 글도 볼 수 있게 남겨 둡니다"라고 약속했기 때문이다.
+// 빌드 때 굽는다(prerender 기본값). DB를 읽지 않으므로 Supabase가 멈춰도 이 페이지는 열린다.
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { Content } from '../../policy/privacy-2027-01-02.md';
+---
+<BaseLayout title="개인정보 처리방침 — Nuh-Muh">
+  <main class="policy">
+    <a href="/" class="policy-back">← 너머</a>
+    <div class="policy-body"><Content /></div>
+  </main>
+</BaseLayout>
+
+<style>
+  /* ★임시 생김새다. 앨리 그림에서 운영자가 고르면 바꾼다. 글 페이지([slug].astro)의 폭과 글자를 빌렸다. */
+  .policy { max-width: 680px; margin: 0 auto; padding: 3rem 1.2rem 6rem; position: relative; }
+  .policy-back { font-family: 'JetBrains Mono', monospace; font-size: 0.7rem; letter-spacing: 0.15em; color: var(--ink-soft); text-decoration: none; display: inline-block; margin-bottom: 3rem; }
+  .policy-back:hover { color: var(--mark); }
+  /* md에서 나온 태그에는 스코프 표식이 안 붙는다 → :global() (함정 §23) */
+  .policy-body { font-family: 'Noto Serif KR', serif; font-size: 1rem; line-height: 1.9; word-break: keep-all; overflow-wrap: anywhere; }
+  .policy-body :global(h1) { font-size: 1.8rem; font-weight: 600; line-height: 1.4; margin-bottom: 1.4rem; }
+  .policy-body :global(h2) { font-size: 1.25rem; font-weight: 600; margin: 2.8rem 0 0.9rem; }
+  .policy-body :global(p) { margin: 0 0 1rem; }
+  .policy-body :global(ul) { margin: 0 0 1rem; padding-left: 1.2rem; }
+  .policy-body :global(a) { color: inherit; }
+  /* 칸이 다섯인 표가 있어 폰에서는 표만 옆으로 민다 — 페이지 전체가 밀리지 않게 */
+  .policy-body :global(table) { display: block; overflow-x: auto; border-collapse: collapse; margin: 0 0 1.4rem; font-size: 0.9rem; line-height: 1.7; }
+  .policy-body :global(th), .policy-body :global(td) { border: 1px solid var(--rule-strong); padding: 0.6rem 0.7rem; text-align: left; vertical-align: top; min-width: 7.5rem; }
+  .policy-body :global(th) { font-weight: 600; }
+</style>
