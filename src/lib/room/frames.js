@@ -7,16 +7,16 @@
 // ★서버와의 약속(room.js): 걸기 hang · 문장 바꾸기 reframe · 내리기 unhang · 본문 frame-source.
 //   고른 문장이 진짜 그 글의 문장인지는 서버가 다시 본다 — 여기서 막는 것은 편의일 뿐이다.
 
-// 화면에 뜨는 말 — 하오체 임시 문구다. 앨리에게 넘길 목록이 이것이다(발주 ⑨).
+// 화면에 뜨는 말 — 하게체. 앨리의 방 문구 표 그대로다(12-29 확정). 배열은 둘째 줄이 작은 글씨다.
 const T = {
-  emptyFrame: '빈 액자 — 걸 것을 고르오',          // 눈에는 안 보이고 화면 읽기 도구만 읽는다
+  emptyFrame: '빈 액자. 걸 글을 고르게',          // 눈에는 안 보이고 화면 읽기 도구만 읽는다
   hungFrame: (title) => title + ' — 걸린 액자',
-  pickTitle: '무엇을 걸겠소',
-  pickNone: '통째로 담은 글이 가방에 없소.',
-  loading: '가방을 여는 중이오.',
-  linesHint: '띄울 문장을 누르시오. 다시 누르면 빠지오. 안 고르면 제목이 뜨오.',
+  pickTitle: '무엇을 걸어 보겠나?',
+  pickNone: ['가방에 걸 글이 없네.', '통째로 담은 글만 걸 수 있지.'],
+  loading: '가방을 여는 중이네.',
+  linesHint: '문장을 다섯까지 골라 보게. 안 고르면 제목이 뜨지.',
   linesCount: (n) => '고른 문장 ' + n + ' / 5',
-  linesFull: '다섯까지만 고를 수 있소.',
+  linesFull: '다섯이 다 찼네. 바꾸려면 고른 문장을 다시 눌러 빼게.',
   hang: '건다',
   save: '바꾼다',
   back: '물러난다',
@@ -25,8 +25,8 @@ const T = {
   changeArticle: '글을 바꾼다',
   changeLines: '문장을 바꾼다',
   takeDown: '내린다',
-  takeDownAsk: '내리면 고른 문장은 사라지오. 담은 글은 가방에 그대로 있소.',
-  failed: '무언가 어긋났소.',                       // 공통 오류 세트 — 미분류 실패
+  takeDownAsk: '내리면 고른 문장은 사라지네. 담은 글은 가방으로 돌아가지.',
+  failed: '무언가 어긋났네.',                       // 공통 오류 세트의 방 안 말투 — 미분류 실패
   lost: '거미가 길을 잃었군.',                      // 공통 오류 세트 — 연결 끊김
 };
 
@@ -171,7 +171,9 @@ export function mountFrames(opts) {
       card.appendChild(h('h3', 'pc-title', T.pickTitle));
       const list = wholeInBag();
       if (!list.length) {
-        card.appendChild(h('p', 'pc-note', T.pickNone));
+        const none = h('p', 'pc-note', T.pickNone[0]);
+        none.appendChild(h('small', '', T.pickNone[1]));
+        card.appendChild(none);
       } else {
         const ul = h('ul', 'pc-list');
         list.forEach((it) => {

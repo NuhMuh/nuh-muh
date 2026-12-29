@@ -12,33 +12,34 @@
 //     [운영자 실물, 아이폰]. 그래서 아직 서버에 못 남긴 글만 이 브라우저에도 적어 두고, 서버에 남으면 바로 지운다.
 //     브라우저 저장소를 쓰는 까닭과 경계는 함정 §21 — 작성 중 원고만, 판정에 쓰는 것은 넣지 않는다.
 //   ★다른 기기에서 더 쓴 글은 덮지 않는다(서버가 stale로 답한다). 여기서 쓴 것을 따로 둔 글로 남긴다.
-import { el, btn, still, many, noteNodes, bodyOf, same, wrote } from './pieces.js';
+import { el, btn, still, many, nth, noteNodes, bodyOf, same, wrote } from './pieces.js';
 import { MAX, TITLE_MAX, noteLength, noteText, titleLength, whyNot } from '../../../netlify/functions/_writing.mjs';
 
-// 화면에 뜨는 말 — 하오체 임시 문구(앨리 확인 대상).
+// 화면에 뜨는 말 — 하게체. 앨리의 방 문구 표 그대로다(12-29 확정). 배열은 둘째 줄이 작은 글씨다.
 const T = {
   desk: '책상', deskWith: (n) => '책상. 쓰던 글 ' + many(n),
-  leave: '물러난다', back: '뒤로', first: '무엇을 쓰겠소', short: '짧게', shortSub: '선반에 올릴 글',
-  from: '어디서 시작하겠소', fromKept: '담은 것에서 시작', fromKeptSub: '가방에 담아 둔 문장을 고르오',
-  fromWork: '담지 않고 쓰기', fromWorkSub: '너머가 다룬 작품을 고르오',
-  pick: '담은 것을 고르오', all: '전부', byWork: '한 작품에서', byWeek: '한 넘기에서', week: (n) => n + '번째 넘기', noWeek: '넘기에 얹지 않은 것',
-  noKept: '아직 담은 것이 없소. 글을 읽다가 마음에 드는 문장을 담으면 여기 놓이오.', noWork: '아직 고를 작품이 없소.',
-  toWrite: '제목과 글을 붙인다', backToWrite: '쓰던 글로 돌아간다', asIs: '이대로 가방에', which: '어느 작품이오',
-  writing: '쓰던 글 · ', fixing: '고치던 글 · ', discard: '버린다', keep: '그냥 둔다', sure: '정말 버리겠소?',
-  noUndo: '되돌릴 수 없소.', onlyFix: '고친 것만 버리오. 원래 글은 그대로 있소.',
-  more: (n) => '아래에 ' + many(n) + ' 더 있소', fold: '다시 겹쳐 둔다', again: '다시 고른다',
+  leave: '물러난다', back: '뒤로', first: '무엇을 써 보겠나?', short: '짧게', shortSub: '선반에 올릴 글',
+  from: '어디서 시작하겠나?', fromKept: '담은 것에서 시작한다', fromKeptSub: '가방에 담아 둔 문장을 골라 보게',
+  fromWork: '담지 않고 쓴다', fromWorkSub: '너머가 다룬 작품을 골라 보게',
+  pick: '담은 것 가운데 무엇을 꺼내 보겠나?', all: '전부', byWork: '한 작품에서', byWeek: '한 넘기에서', week: (n) => n + '번째 넘기', noWeek: '넘기에 들지 않은 것',
+  noKept: ['아직 담은 것이 없네.', '글을 읽다가 마음에 드는 문장을 담으면 여기에 놓이지.'],
+  allHung: ['담은 것이 다 액자에 걸려 있네.', '여기서는 가방에 있는 것만 고를 수 있지.'], noWork: '아직 고를 작품이 없네.',
+  toWrite: '제목과 글을 붙인다', backToWrite: '쓰던 글로 돌아간다', asIs: '이대로 가방에 넣는다', which: '어느 작품인가?',
+  writing: '쓰던 글 · ', fixing: '고치던 글 · ', discard: '버린다', keep: '그냥 둔다', sure: '정말 버리겠나?',
+  noUndo: '되돌릴 수 없지.', onlyFix: '고친 내용은 사라지고, 원래 글은 그대로 남네.',
+  more: (n) => '아래에 ' + many(n) + ' 더 있네', fold: '다시 겹쳐 둔다', again: '다시 고른다',
   put: '책상에 둔다', toBag: '가방에 넣는다', toShelf: '선반에 놓는다',
-  title: '제목 (없어도 되오)', note: '글', noteOpt: '글 (없어도 되오)', bold: '굵게', italic: '기울게', quote: '인용',
-  left: (n) => '남은 글자 ' + n, over: (n) => n + '자 넘쳤소', titleOver: (n) => '제목이 ' + n + '자 넘쳤소',
-  tooLong: '글이 넘쳐서 넣을 수 없소. 조금만 덜어 내시오.', needNote: '글이 있어야 넣을 수 있소.',
-  swap: (a, b) => many(a) + '째와 ' + many(b) + '째의 순서를 바꾼다', unfold: '담은 것을 다시 펼친다',
-  dropFix: '이번에 바꾼 것만 버려지오.', dropWork: '고른 작품', dropPick: '고른 것', dropBoth: '과 쓴 글이 모두 버려지오.', dropOnly: '이 버려지오.',
-  keptStays: '전에 책상에 둔 글은 그대로 있소.', beforeStays: '전에 쓴 데까지는 그대로 있소.', pieceStays: (shelf) => (shelf ? '선반' : '가방') + '의 글은 그대로 있소.',
+  title: '제목 (없어도 되네)', note: '글', noteOpt: '글 (없어도 되네)', bold: '굵게', italic: '기울게', quote: '인용',
+  left: (n) => '남은 글자 ' + n, over: (n) => n + '자 넘쳤네', titleOver: (n) => '제목이 ' + n + '자 넘쳤네',
+  tooLong: '넘친 글자를 덜어야 넣을 수 있네.', needNote: '글을 적어야 넣을 수 있네.',
+  swap: (a, b) => nth(a) + '와 ' + nth(b) + '의 순서를 바꾼다', unfold: '담은 것을 다시 펼친다',
+  dropFix: '이번에 바꾼 것만 버려지네.', dropWork: '고른 작품', dropPick: '고른 것', dropBoth: '과 쓴 글이 모두 버려지네.', dropOnly: '이 버려지네.', dropKept: ' 담은 것은 가방에 그대로 있네.',
+  keptStays: '전에 책상에 둔 글은 그대로 있네.', beforeStays: '전에 쓴 데까지는 그대로 있네.', pieceStays: (shelf) => (shelf ? '선반' : '가방') + '의 글은 그대로 있네.',
   doDrop: '버리고 돌아간다', stay: '계속 쓴다',
-  bagged: '가방에 들어갔소.', baggedSub: '선반에 올리기 전에는 그대만 보오.', bagChanged: '가방의 글이 바뀌었소.', shelfChanged: '선반의 글이 바뀌었소.', shelfSub: '있던 자리에 그대로 놓여 있소.',
-  offline: '지금은 저장이 안 되오. 이어지면 다시 남기겠소.',
-  forked: '다른 데서도 이 글을 썼소. 여기서 쓴 것은 따로 두겠소.', newer: '다른 데서 더 쓴 것을 가져왔소.', elsewhere: '이 글은 다른 데서 이미 마쳤소.',
-  missing: '담은 것 가운데 가방에서 빠진 것이 있소.', failed: '무언가 어긋났소.', lost: '거미가 길을 잃었군.',
+  bagged: '가방에 들어갔네.', baggedSub: '가방 속은 자네만 볼 수 있네.', bagChanged: '가방의 글이 바뀌었네.', shelfChanged: '선반의 글이 바뀌었네.', shelfSub: '있던 자리에 그대로 놓여 있지.',
+  offline: '지금은 저장이 안 되네. 잠시 뒤에 다시 해 보겠네.',
+  forked: '다른 곳에서도 이 글을 썼더군. 여기서 쓴 것은 따로 두겠네.', newer: '다른 곳에서 더 쓴 글을 가져왔네.', elsewhere: '이 글은 이제 책상에 없네. 다른 곳에서 넣었거나 버린 모양이네.',
+  missing: '가방에서 뺀 것은 이 글에서도 빠졌네.', failed: '무언가 어긋났네.', lost: '거미가 길을 잃었군.',
 };
 const SAVE_AFTER = 700;      // 손을 멈춘 뒤 저절로 저장하기까지
 const RETRY_AFTER = 5000;    // 끊겼을 때 다시 해 보기까지
@@ -356,12 +357,13 @@ export function mountDesk({ dk, deskBtn, root, call, primeToken, isRolling, fit,
   // "다시 고른다"는 고른 것만 바꾼다. 제목과 글은 그대로다 [운영자 승인, 12-27].
   const usable = (d) => !!(d.work ? d.workTitle : d.items.length);
   const undo = () => (!cur ? from() : usable(cur) ? write(cur) : first());
+  const none = (t) => (data().unread ? el('p', 'none', T.lost) : el('p', 'none', t[0], t[1] ? el('small', '', t[1]) : null));
   function pick() {
     if (cur) picks = cur.items.slice();
     const going = cur && (cur.bundle || wrote(cur));
     // 액자에 건 것은 가방에 없으므로 안 뜬다(「내 방 설계」 §6-4). 이미 이 글에 든 것이면 뜬다 — 안 뜨면 뺄 수도 없다.
     const kept = data().kept.filter((k) => !k.hung || picks.includes(k.item));
-    if (!kept.length) { show('', topBar(T.back, undo), h2(T.pick, '4px'), el('p', 'none', data().unread ? T.lost : T.noKept)); return; }
+    if (!kept.length) { show('', topBar(T.back, undo), h2(T.pick, '4px'), none(data().kept.length ? T.allHung : T.noKept)); return; }
     let by = 0, only = null;               // by: 0 전부, 1 한 작품에서, 2 한 넘기에서
     const key = (k) => (by === 1 ? k.from : k.week);
     const tabs = el('div', 'tb'), names = el('div', 'nr'), grid = el('div', 'gr');
@@ -393,7 +395,7 @@ export function mountDesk({ dk, deskBtn, root, call, primeToken, isRolling, fit,
   }
   function works() {
     const list = data().works;
-    show('', topBar(T.back, undo), h2(T.which, '4px'), !list.length ? el('p', 'none', data().unread ? T.lost : T.noWork)
+    show('', topBar(T.back, undo), h2(T.which, '4px'), !list.length ? none([T.noWork])
       : el('div', 'sh wl', ...list.map((w) => {
         const b = btn('', () => start({ work: w.id, workTitle: w.title, items: [] }), el('span', '', w.title), el('small', '', w.kind));
         if (cur && cur.work === w.id) b.setAttribute('aria-current', 'true'); return b;
@@ -444,7 +446,7 @@ export function mountDesk({ dk, deskBtn, root, call, primeToken, isRolling, fit,
     };
     if (base && same(d, base.p)) { hold(null, drop); return; }          // 바꾼 것이 없으면 버릴 것도 없다
     const what = base ? T.dropFix : (free ? T.dropWork : T.dropPick) + (wrote(d) ? T.dropBoth : T.dropOnly);
-    const rest = base ? base.say : T.noUndo;
+    const rest = base ? base.say : T.noUndo + (free ? '' : T.dropKept);
     if (document.activeElement) document.activeElement.blur();          // 자판을 내려야 알림이 안 가린다
     const stay = () => { ask.remove(); col.inert = false; upper = goBack; later(); const b = dk.querySelector('.dh .b'); if (b) b.focus({ preventScroll: true }); };
     const t = el('h3', '', what); t.tabIndex = -1;

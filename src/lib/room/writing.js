@@ -5,17 +5,17 @@ import { el, btn, namer, noteNodes } from './pieces.js';
 import { mountShelf } from './shelf.js';
 import { mountDesk } from './desk.js';
 
-// 화면에 뜨는 말 — 하오체 임시 문구(앨리 확인 대상). 책상 쪽 문구는 desk.js, 선반 쪽은 shelf.js에 있다.
+// 화면에 뜨는 말 — 하게체. 앨리의 방 문구 표 그대로다(12-29 확정). 책상 쪽 문구는 desk.js, 선반 쪽은 shelf.js에 있다.
 const T = {
-  raiseTitle: '무엇을 올리겠소',
-  raiseNone: '올릴 글이 가방에 없소.',
+  raiseTitle: '무엇을 올려 보겠나?',
+  raiseNone: ['가방에 올릴 글이 없네.', '책상에서 쓴 글만 올릴 수 있지.'],
   back: '물러난다',
   edit: '고친다', discard: '버린다', keep: '그냥 둔다',
-  sure: '정말 버리겠소? ', noUndo: '되돌릴 수 없소.',
-  lowered: '가방으로 돌아갔소.', discarded: '버렸소.',
-  stale: '다른 데서 먼저 바뀌었소. 새로 가져왔소.',
-  failed: '무언가 어긋났소.', lost: '거미가 길을 잃었군.',   // 공통 오류 세트
-  inBundle: (names) => names + '에 들어 있소. 그 글에서 먼저 빼시오.',
+  sure: '정말 버리겠나?', noUndo: '되돌릴 수 없지.',
+  lowered: '가방으로 돌아갔네.', discarded: '버렸네.',
+  stale: '다른 곳에서 먼저 바뀌었네. 바뀐 대로 가져왔지.',
+  failed: '무언가 어긋났네.', lost: '거미가 길을 잃었군.',   // 공통 오류 세트
+  inBundle: (names) => names + '에 들어 있네. 그 글에서 먼저 빼게.',
   where: (name, shelf) => (shelf ? '선반' : '가방') + '의 「' + name + '」',
 };
 
@@ -90,7 +90,7 @@ export function mountWriting({ call, primeToken, isRolling, fit, draw, root, she
         shut();
         if (await act('raise', p)) { const c = shelf.cell(p.id); if (c) c.focus({ preventScroll: true }); }
       }, el('span', 'nm', nameOf(p)), el('span', 'rt', rootOf(p))))))
-      : el('p', 'pc-note', T.raiseNone);
+      : el('p', 'pc-note', T.raiseNone[0], el('small', '', T.raiseNone[1]));
     const card = el('div', 'pc pc-raise', title, list, el('div', 'pc-row', btn('pc-btn', off, T.back)));
     card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('aria-label', T.raiseTitle);
     layer.replaceChildren(card); layer.hidden = false; rest.forEach((n) => { n.inert = true; });

@@ -7,10 +7,10 @@ import { noteText } from '../../../netlify/functions/_writing.mjs';
 
 const T = {
   slot: '올린다',
-  slotLabel: '빈자리. 올릴 글을 고르오',
+  slotLabel: '빈자리. 올릴 글을 고르게',
   edit: '고친다',
   lower: '내린다',
-  gone: '담은 글이 사라졌소.',
+  gone: '담은 것이 사라졌네. 원래 글이 지워진 모양이네.',
 };
 const CLOSED = 15;   // 접힌 자리 높이 — 까치발이 내려온 만큼(CSS .sh-drop과 같은 값)
 

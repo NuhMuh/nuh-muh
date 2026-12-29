@@ -18,6 +18,8 @@ export const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 const NUMS = ['', '하나', '둘', '셋', '넷', '다섯', '여섯', '일곱', '여덟', '아홉', '열'];
 export const many = (n) => NUMS[n] || n + '개';
+const ORDER = ['', '첫째', '둘째', '셋째', '넷째', '다섯째', '여섯째', '일곱째', '여덟째', '아홉째', '열째'];
+export const nth = (n) => ORDER[n] || n + '번째';
 
 // 저장된 글을 요소로 짓는다. ★HTML로 꽂지 않는다 — 까닭은 _writing.mjs의 readNote에 있다.
 export function noteNodes(note) {

@@ -239,5 +239,6 @@
 /* 책상에서 저장이 안 될 때만 보이는 한 줄. */
 .dk .off { padding: 4px 0; font-size: 13.5px; line-height: 1.6; color: var(--quiet); }
 .dk .off:empty { display: none; }
+.dk .none small { display: block; margin-top: 4px; font-size: 13.5px; }
 .dk .none { margin-top: 12px; font-size: 15px; line-height: 1.7; color: var(--quiet); }
 .dk [aria-busy="true"] { opacity: .55; }
