@@ -8,6 +8,8 @@ import { mountDesk } from './desk.js';
 // 화면에 뜨는 말 — 하게체. 앨리의 방 문구 표 그대로다(12-29 확정). 책상 쪽 문구는 desk.js, 선반 쪽은 shelf.js에 있다.
 const T = {
   raiseTitle: '무엇을 올려 보겠나?',
+  // 글을 누르면 바로 올라가므로 그 전에 알린다 [운영자, 12-29]. "운영자"라는 낱말은 바뀔 수 있다 — 여기 한 곳만 고친다.
+  raiseNote: '선반에 올린 글은 운영자가 읽네. 너머에 싣고 싶은 글이 있으면 먼저 자네에게 묻지.',
   raiseNone: ['가방에 올릴 글이 없네.', '책상에서 쓴 글만 올릴 수 있지.'],
   back: '물러난다',
   edit: '고친다', discard: '버린다', keep: '그냥 둔다',
@@ -91,7 +93,7 @@ export function mountWriting({ call, primeToken, isRolling, fit, draw, root, she
         if (await act('raise', p)) { const c = shelf.cell(p.id); if (c) c.focus({ preventScroll: true }); }
       }, el('span', 'nm', nameOf(p)), el('span', 'rt', rootOf(p))))))
       : el('p', 'pc-note', T.raiseNone[0], el('small', '', T.raiseNone[1]));
-    const card = el('div', 'pc pc-raise', title, list, el('div', 'pc-row', btn('pc-btn', off, T.back)));
+    const card = el('div', 'pc pc-raise', title, data.bag.length ? el('p', 'pc-note', T.raiseNote) : null, list, el('div', 'pc-row', btn('pc-btn', off, T.back)));
     card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('aria-label', T.raiseTitle);
     layer.replaceChildren(card); layer.hidden = false; rest.forEach((n) => { n.inert = true; });
     layer.onclick = (e) => { if (e.target === layer) off(); };
