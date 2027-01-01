@@ -2,6 +2,8 @@
 import CardFan from './CardFan.astro';
 import DiscordCrack from './DiscordCrack.astro';
 import GothicDoor from './GothicDoor.astro';
+// 물음표는 언제나 물음표만 나온다 [운영자 결정, 01-01]. 예전엔 여기 스크립트가 25% 확률로 ✦☽ 같은 기호로 바꿨다.
+// 누르면 엽서가 뜨는 것은 PostcardSignup이 id(question-trigger)로 붙인다 — 단일 입구라 id를 바꾸지 않는다.
 ---
 <aside class="side-panel">
   <div class="sp-item sp-question">
@@ -57,19 +59,3 @@ import GothicDoor from './GothicDoor.astro';
     .side-panel { grid-column: span 1; }
   }
 </style>
-
-<script>
-  // 물음표 이스터에그: 가끔 신비한 기호로 바뀜 (페이지 로드마다 랜덤)
-  function initQuestionGlyph() {
-    const trigger = document.getElementById('question-trigger');
-    if (!trigger) return;
-    const GLYPHS = ['✦', '✧', '☽', '⚸', '⚹', '✶'];
-    const CHANCE = 0.25; // 25% 확률로 다른 기호
-    trigger.textContent = (Math.random() < CHANCE)
-      ? GLYPHS[Math.floor(Math.random() * GLYPHS.length)]
-      : '?';
-  }
-  if (document.readyState !== 'loading') initQuestionGlyph();
-  else document.addEventListener('DOMContentLoaded', initQuestionGlyph);
-  document.addEventListener('astro:page-load', initQuestionGlyph);
-</script>
