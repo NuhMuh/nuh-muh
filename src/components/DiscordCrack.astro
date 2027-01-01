@@ -28,6 +28,7 @@
     position: relative;   /* 안쪽 조각·나선(absolute)의 기준 — 사이드 패널 칸 안에 앉는다 */
     width: 112px; height: 112px;
     z-index: 70; display: none;
+    touch-action: manipulation;   /* 폰에서 잇달아 두드릴 때 화면이 확대되지 않게 */
   }
   .crk.unlocked { display: block; }
   .crk-inner { position: absolute; inset: 0; overflow: hidden; border-radius: 50%; background: #f2ecd9; }
@@ -52,9 +53,15 @@
   }
   .shard-left { left: -15%; }
   .shard-right { left: -15%; }
-  .crk:hover .shard-left { transform: translateX(-100%); }
-  .crk:hover .shard-right { transform: translateX(100%); }
-  .crk:hover .crk-swirl { opacity: 1; }
+  /* 폰은 .touched — SidePanel의 스크립트가 붙인다 */
+  .crk.touched .shard-left { transform: translateX(-100%); }
+  .crk.touched .shard-right { transform: translateX(100%); }
+  .crk.touched .crk-swirl { opacity: 1; }
+  @media (hover: hover) and (pointer: fine) {
+    .crk:hover .shard-left { transform: translateX(-100%); }
+    .crk:hover .shard-right { transform: translateX(100%); }
+    .crk:hover .crk-swirl { opacity: 1; }
+  }
 
   /* 등장 연출: 위→아래로 찌지직 드러남 (세션당 1회) */
   .crk.revealing .crk-inner {
