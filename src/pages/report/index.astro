@@ -1,6 +1,6 @@
 ---
 // 신고와 문의 — 회원이 아닌 사람도 여는 창구(저작권법 제103조).
-// 글에는 물음 옆의 신고 단추가 나오는데 물음이 아직 안 열렸다 → 열릴 때까지 맨 위에 알린다(문구는 캐서린, 01-02).
+// 글에는 물음 아래의 점 셋이 나오는데 물음이 아직 안 열렸다 → 열릴 때까지 맨 위에 알린다(문구는 캐서린, 01-02).
 // 물음을 여는 스위치(question.js와 같은 _gate.mjs)를 보므로 여는 날 저절로 없어진다. 그래서 요청마다 그린다.
 export const prerender = false;
 import PolicyPage from '../../components/PolicyPage.astro';
@@ -9,5 +9,5 @@ import { isOpen } from '../../../netlify/functions/_gate.mjs';
 import * as doc from '../../policy/report.md';
 ---
 <PolicyPage title="신고와 문의" doc={doc}>
-  {!isOpen() && <Fragment>이메일로는 지금도 알려 주실 수 있습니다. 물음과 물음 옆의 신고 단추는 아직 열리지 않았습니다. 이용약관은 {spoken(TERMS[0])}부터 씁니다.</Fragment>}
+  {!isOpen() && <Fragment>이메일로는 지금도 알려 주실 수 있습니다. 물음과 물음 아래의 점 셋(⋯)은 아직 열리지 않았습니다. 이용약관은 {spoken(TERMS[0])}부터 씁니다.</Fragment>}
 </PolicyPage>

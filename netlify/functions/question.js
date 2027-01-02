@@ -24,7 +24,7 @@ const dateOf = (t) => (t ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Se
 // 회원과 딸린 것을 한 번에 읽는다. 물음과 회원은 여러 표로 이어져 있어 어느 이음인지 이름을 적어야 한다.
 const WITH = 'id, nickname, status, member_roles(role), member_agreements(doc, version), member_limits(kind, until), '
   + 'questions!questions_member_id_fkey(id, body, quote, anchor_id, start_offset, end_offset, created_at, withdrawn_at, hidden_at, article_id, work_id, works!questions_work_id_fkey(id, title, slug), '
-  + 'articles!questions_article_id_fkey(title, slug, status, works(id, title, slug)), question_cases(reason, source, hidden_at, ruling, ruling_note, ruling_told_at, ended_at)), '
+  + 'articles!questions_article_id_fkey(title, slug, status, works(id, title, slug)), question_cases(reason, source, hidden_at, papers_at, ruling, ruling_note, ruling_told_at, ended_at)), '
   + 'question_reports!question_reports_reporter_id_fkey(question_id, questions(hidden_at, withdrawn_at, work_id, articles!questions_article_id_fkey(work_id, status)), question_cases(hidden_at, ruling, ended_at))';
 async function wholeOf(token) {
   if (!token) return { ok: false, reason: 'no token' };
@@ -60,7 +60,7 @@ async function mine(rows) {
       // 내 것이므로 빠진 문장도 보여 준다. lost면 지금 글에는 없다는 뜻이다.
       quote: q.quote, lost: !!q.quote && !at, anchor: at ? at.anchor : null,
       // mail로 온 신고인지 회원이 누른 것인지는 가르지 않는다. 운영자가 스스로 가린 것만 가른다.
-      hidden: held.map((c) => ({ reason: c.reason, reported: c.source !== 'operator', since: dateOf(c.hidden_at), against: c.ruling === 'against', note: c.ruling_note, told: dateOf(c.ruling_told_at) })) };
+      hidden: held.map((c) => ({ reason: c.reason, reported: c.source !== 'operator', since: dateOf(c.hidden_at), against: c.ruling === 'against', papers: !!c.papers_at, note: c.ruling_note, told: dateOf(c.ruling_told_at) })) };
   });
 }
 

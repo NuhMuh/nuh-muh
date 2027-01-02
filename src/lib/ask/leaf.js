@@ -96,7 +96,7 @@ export async function mountLeaf(wrap, articleId) {
       if (r && r.status === 'before') { info.terms = r.terms; info.guide = r.guide; return tell(); }   // 열어 둔 사이 약관의 판이 바뀌었다
       if (r && r.detail === 'full') { info.left = 0; return cannot(T.full); }
       if (r && r.detail === 'paused') { info.paused = true; return cannot(T.paused); }
-      say.textContent = r ? FAILED : LOST;   // 적은 것은 그대로 있다
+      say.textContent = (r ? FAILED : LOST) + T.stillHere;
     }
 
     sheet.classList.remove('on');

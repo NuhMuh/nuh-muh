@@ -9,7 +9,7 @@ import { createClient } from '@supabase/supabase-js';
 import { getRolesByToken, hasRole } from './_roles.mjs';
 import { REASONS } from './_asking.mjs';
 import { isOpen, marked, bare, MARK, OLD_PRACTICE, addRehearser, clearPractice } from './_gate.mjs';
-import { sendDue, post, esc, day } from './_notices.mjs';
+import { sendDue, sendSamples, keepTitle, stopLetter, post, esc, day, DROPPED, SUED, disputed, sued, backOn, reached, ymd } from './_notices.mjs';
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY);
 const DAY = 86400000;
@@ -42,6 +42,12 @@ const options = (list, now) => list.map(([v, t]) => '<option value="' + esc(v) +
 const FULL = 'id, body, quote, created_at, withdrawn_at, hidden_at, member_id, members!questions_member_id_fkey(nickname), works!questions_work_id_fkey(title, slug), '
   + 'articles!questions_article_id_fkey(title, slug, works(title)), question_cases(*), question_reports(reason, created_at, told_at, tries, reporter_id, members!question_reports_reporter_id_fkey(nickname))';
 const live = (q) => q.question_cases.filter((c) => !c.ended_at);
+// 저작권 이의를 아직 되돌리면 안 되는 까닭. 되돌려도 되면 빈 글자다.
+const notYet = (c) => (sued(c) ? '소송을 냈다고 알려 온 것이라 되돌리지 않습니다.' : !reached(backOn(c)) ? day(backOn(c)) + '부터 되돌릴 수 있습니다.' : c.warned_at ? '' : '신고한 사람에게 먼저 알려야 되돌릴 수 있습니다.');
+// 이의는 가렸다는 편지를 받은 뒤에 온다. 그 편지가 간 날부터 오늘까지 고른다.
+const sinceOf = (c) => ymd(c.ruling_told_at || c.ruled_at);
+// 회원이 누른 신고가 아니라 메일로만 온 신고. 누구인지 적어 두지 않으므로 편지가 저절로 가지 않는다.
+const byMail = (q) => live(q).some((c) => (c.source === 'mail' || c.papers_at) && !q.question_reports.some((r) => r.reason === c.reason && r.reporter_id));
 const ruledOf = (q) => live(q).find((c) => c.ruling === 'against');
 const where = (q) => (q.articles ? (q.articles.works ? '「' + q.articles.works.title + '」의 글 「' : '글 「') + q.articles.title + '」' : q.works ? '「' + q.works.title + '」' : '') + (q.quote ? '의 문장' : '');
 
@@ -51,15 +57,29 @@ function todo(q) {
   const ruled = ruledOf(q);
   for (const c of live(q)) {
     if (c.ruling) {
-      if (c.objected_at) add(true, '이의가 왔습니다. 다시 보고 정해 주세요.');
-      else if (c.ruling_told_at && c.reason === 'copyright') add(false, '계속 가려 둡니다. 할 일은 없습니다.');
+      // 편지를 먼저 보냈어도 신고서를 안 보냈으면 일이 남는다. 둘은 3일 안에 함께 가야 한다(저작권법 시행령 제41조) [캐서린].
+      if (c.reason === 'copyright' && c.papers_at && !c.papers_sent_at) add(true, '신고서를 쓴 사람에게 ' + day(c.papers_at, 3) + '까지 보내야 합니다.');
+      if (disputed(c)) {
+        if (sued(c)) add(false, '신고한 사람이 소송을 냈다고 알려 왔습니다. 되돌리지 않고 계속 가려 둡니다.');
+        else {
+          const last = Date.parse(c.objected_at) + 14 * DAY, over = ymd(Date.now()) > ymd(last);
+          if (!c.warned_at) add(true, ymd(Date.now()) > ymd(Date.parse(c.objected_at) + 3 * DAY) ? '늦었습니다. 오늘 신고한 사람에게 알려 주세요.' : '신고한 사람에게 되돌릴 날을 ' + day(c.objected_at, 3) + '까지 알려야 합니다.');
+          if (over) add(true, '되돌릴 날(' + day(last) + ')이 지났습니다. 신고한 사람에게 알리고 바로 되돌려 주세요. 소송을 냈다고 알려 왔으면 되돌리지 않습니다.');
+          else if (!reached(backOn(c))) add(false, day(backOn(c)) + '부터 ' + day(c.objected_at, 14) + ' 사이에 되돌립니다.');
+          else add(true, day(c.objected_at, 14) + '까지 되돌려야 합니다. 신고한 사람이 소송을 냈다고 알려 왔으면 되돌리지 않습니다.');
+        }
+      } else if (c.objected_at) add(true, '이의가 왔습니다. 다시 보고 정해 주세요.');
+      else if (c.ruling_told_at && c.reason === 'copyright') add(false, '편지가 갔습니다. 계속 가려 둡니다.');
       else if (c.ruling_told_at) { const ok = ago(c.ruling_told_at) >= 30; add(ok, ok ? '30일 동안 말이 없었습니다. 지울 수 있습니다.' : day(c.ruling_told_at, 30) + '까지 이의를 기다립니다.'); }
       else if (c.tries >= 5) add(true, '쓴 사람에게 편지가 가지 않았습니다. 30일을 아직 세지 않습니다.');
+      else add(c.reason === 'copyright', '쓴 사람에게 편지가 아직 가지 않았습니다. 한 시간 안에 다시 보냅니다.');
     } else if (ruled) continue;
     else if (c.reason === 'minor') add(true, '아동과 청소년에 관한 신고입니다. 먼저 봐 주세요.');
     else if (c.reason === 'person' && c.hidden_at) add(ago(c.hidden_at) >= 25, day(c.hidden_at, 30) + '에 저절로 되돌아갑니다.');
     else if (c.reason === 'copyright' && c.hidden_at) {
       if (c.papers_at && !c.papers_sent_at) add(true, '신고서를 쓴 사람에게 ' + day(c.papers_at, 3) + '까지 보내야 합니다.');
+      // 신고서를 보냈어도 30일 안에 말할 수 있다는 편지는 정해야 간다. 여기서 할 일이 사라지면 그 편지를 잊는다.
+      else if (c.papers_at) add(true, '쓴 사람에게 가렸다는 편지가 ' + day(c.papers_at, 3) + '까지 가야 합니다. 아래 "어긋났다고 정한다"에서 저작권을 고르고 까닭을 적으면 갑니다.');
       else if (!c.papers_at) add(ago(c.hidden_at) >= 7, ago(c.hidden_at) >= 7 ? '7일이 지났습니다. 신고서가 안 왔으면 되돌려 주세요.' : day(c.hidden_at, 7) + '까지 신고서를 기다립니다.');
     } else if (!c.hidden_at) add(false, '아직 보입니다. 보고 정해 주세요.');
     if (!c.ruling && c.tries >= 5 && !c.told_at) add(true, '쓴 사람에게 가렸다는 편지가 가지 않았습니다.');
@@ -97,7 +117,8 @@ async function list(say) {
   const others = isOpen() ? [] : need(await supabase.from('member_agreements').select('members(nickname)').eq('doc', addRehearser.doc));
   if (!isOpen()) h += '<div class="m-card"><h3>연습</h3><p class="m-s">물음은 아직 닫혀 있습니다. 미리보기 주소에서는 작품 페이지와 글 끝에서 물음을 던져 볼 수 있습니다. 연습한 물음은 진짜 사이트에 보이지 않습니다.</p>'
     + btn('연습 물음 넷을 만든다', { action: 'practice' }) + btn('연습을 모두 치운다', { action: 'unpractice' }) + '</div>'
-    + '<div class="m-card" data-box><h3>연습할 계정</h3><p class="m-s">내 물음은 내가 신고할 수 없어서, 신고를 해 보려면 내 계정이 하나 더 있어야 합니다. 지금은 운영자' + others.map((o) => ', ' + esc(o.members.nickname)).join('') + '만 연습할 수 있습니다.</p><label>더할 계정의 닉네임<input name="nick" maxlength="40" autocomplete="off" autocapitalize="off"></label>' + btn('더한다', { action: 'rehearser' }) + '</div>';
+    + '<div class="m-card" data-box><h3>연습할 계정</h3><p class="m-s">내 물음은 내가 신고할 수 없어서, 신고를 해 보려면 내 계정이 하나 더 있어야 합니다. 지금은 운영자' + others.map((o) => ', ' + esc(o.members.nickname)).join('') + '만 연습할 수 있습니다.</p><label>더할 계정의 닉네임<input name="nick" maxlength="40" autocomplete="off" autocapitalize="off"></label>' + btn('더한다', { action: 'rehearser' }) + '</div>'
+    + '<div class="m-card"><h3>편지 견본</h3><p class="m-s">물음 때문에 회원에게 가게 될 편지를 종류마다 한 통씩 운영자의 메일로만 보냅니다. 회원에게는 가지 않습니다.</p>' + btn('편지 견본을 내 메일로 보낸다', { action: 'samples' }) + '</div>';
   return json({ html: page('신고함', h), open: true, say });
 }
 
@@ -109,28 +130,39 @@ async function see(id, say) {
   const open = live(q), ruled = ruledOf(q), who = q.members.nickname;
   const past = need(await supabase.from('question_cases').select('reason, ruled_at, ended_how').eq('member_id', q.member_id).eq('ruling', 'against').neq('question_id', id))
     .concat(need(await supabase.from('question_cases').select('reason, ruled_at, ended_how').eq('member_id', q.member_id).eq('ruling', 'against').is('question_id', null)));
-  const copy = open.find((c) => c.reason === 'copyright');
+  const copy = open.find((c) => c.reason === 'copyright'), now = Date.now();
   let h = '<div class="m-card"><p class="m-s">' + esc(where(q)) + '</p>' + (q.quote ? '<blockquote>' + esc(q.quote) + '</blockquote>' : '') + '<p class="m-q">' + esc(bare(q.body)) + '</p><p class="m-s">' + esc(who) + ' · ' + day(q.created_at) + '에 던짐</p>'
-    + '<p>' + (q.withdrawn_at ? '쓴 사람이 거둔 물음입니다.' : q.hidden_at ? '지금 가려져 있습니다.' : '지금 다른 회원에게 보입니다.') + '</p>' + todo(q).map((t) => '<p class="' + (t.first ? 'm-r' : 'm-s') + '">' + esc(t.text) + '</p>').join('') + '</div>';
+    + '<p>' + (q.withdrawn_at ? '쓴 사람이 거둔 물음입니다.' : q.hidden_at ? '지금 가려져 있습니다.' : '지금 다른 회원에게 보입니다.') + '</p>' + todo(q).map((t) => '<p class="' + (t.first ? 'm-r' : 'm-s') + '">' + esc(t.text) + '</p>').join('')
+    + (byMail(q) ? '<p class="m-r">메일로 온 신고입니다. 신고한 사람에게는 편지가 저절로 가지 않으니, 어떻게 되었는지 메일로 직접 답해 주세요.</p>' : '') + '</div>';
 
   h += '<div class="m-card"><h3>들어온 까닭</h3>' + (q.question_cases.map((c) => '<p>' + esc(REASONS[c.reason]) + '<br><span class="m-s">' + day(c.opened_at) + ' · ' + ({ report: '회원의 신고', mail: '메일로 온 신고', operator: '운영자' })[c.source]
       + (c.ruling === 'kept' ? ' · 괜찮다고 봄' : c.ended_how === 'timeout' ? ' · 30일이 지나 되돌림' : c.ruling ? ' · 어긋났다고 정함' : '') + '</span></p>' + (c.ruling_note ? '<blockquote>' + esc(c.ruling_note) + '</blockquote>' : '')).join('') || '<p class="m-s">없습니다.</p>')
     + (q.question_reports.length ? '<details><summary>신고한 사람 (나만 봅니다)</summary>' + q.question_reports.map((r) => '<p>' + esc(r.members ? r.members.nickname : '떠난 회원') + '<br><span class="m-s">' + esc(REASONS[r.reason]) + ' · ' + day(r.created_at) + '</span></p>'
       + (r.reporter_id ? btn('이 회원의 신고는 보고 나서 가린다', { action: 'stop', kind: 'report', member: r.reporter_id, id }) : '')).join('') + '</details>' : '') + '</div>';
 
+  const fight = open.find(disputed), early = fight && !!notYet(fight);
+  if (fight) {
+    // 보기 글은 캐서린이 썼다(01-02). 메일로 온 신고일 수도 있어서 운영자가 메일에서 직접 보낸다.
+    const title = q.works ? q.works.title : q.articles ? (q.articles.works || q.articles).title : '';
+    h += '<div class="m-card' + (fight.warned_at ? '' : ' m-first') + '"><h3>신고한 사람에게 알린다</h3>' + (sued(fight) ? '<p>소송을 냈다고 알려 왔습니다. 쓴 사람에게는 저절로 알려지지 않으니 메일로 답해 주세요.</p>' + btn('소송이 아니었다', { action: 'sued', id, off: 1 })
+      : (fight.warned_at ? '<p>' + day(fight.warned_at) + '에 알렸습니다.</p>' : '<p class="m-s">아래 글을 메일로 보낸 뒤에 누릅니다. 신고서에 적힌 주소로 보냅니다.</p><textarea readonly rows="7">' + esc((title ? '「' + title + '」에 던져진 물음' : '신고하신 물음') + '을 쓴 분이, 정당하게 썼다는 자료와 함께 다시 보이게 해 달라고 했습니다. ' + day(Math.max(Date.now(), backOn(fight))) + '에 되돌리겠습니다. 그 전에 소송을 냈다고 알려 주시면 되돌리지 않습니다.') + '</textarea>' + btn('신고한 사람에게 알렸다', { action: 'told', id }, 'm-main'))
+        + btn('신고한 사람이 소송을 냈다고 한다', { action: 'sued', id })) + '</div>';
+  }
   if (open.length) h += '<div class="m-card"><h3>' + (q.hidden_at ? '되돌린다' : '괜찮다고 본다') + '</h3><p class="m-s">' + (q.hidden_at ? '다시 보이게 하고 쓴 사람과 신고한 사람에게 알립니다.' : '그대로 두고 신고한 사람에게 알립니다.') + ' 같은 까닭의 신고로는 다시 저절로 가려지지 않습니다.</p>'
-    + (copy && copy.ruling && copy.objected_at ? '<p class="m-r">저작권은 이의를 받은 날부터 7일에서 14일 사이(' + day(copy.objected_at, 7) + '~' + day(copy.objected_at, 14) + ')에 되돌리고, 그 전 3일 안에 신고한 사람에게 되돌릴 날을 메일로 알려야 합니다.</p>' : '')
-    + btn(q.hidden_at ? '되돌린다' : '괜찮다고 본다', { action: 'keep', id }, 'm-main') + '</div>';
+    + (early ? '<p>' + notYet(fight) + '</p>' : btn(q.hidden_at ? '되돌린다' : '괜찮다고 본다', { action: 'keep', id }, 'm-main'))
+    + (copy && q.hidden_at && copy.source !== 'operator' || fight ? '<details><summary>신고한 사람이 저작권 신고를 거두었으면</summary><p class="m-s">날을 기다리지 않고 되돌립니다. 신고를 거두었다는 메일을 받은 뒤에만 누릅니다.</p>' + btn('신고를 거두어 되돌린다', { action: 'keep', id, dropped: 1 }) + '</details>' : '') + '</div>';
 
   const main = open.find((c) => c.hidden_at) || open[0];
   h += '<div class="m-card" data-box><h3>' + (ruled ? '까닭을 고쳐 다시 알린다' : '어긋났다고 정한다') + '</h3><p class="m-s">가리고, 적은 까닭을 쓴 사람에게 편지로 보냅니다.</p><label>약속의 어디에 어긋나나<select name="reason">' + options(Object.entries(REASONS), ruled ? ruled.reason : main ? main.reason : 'offtopic') + '</select></label>'
     + '<label>왜 그런지 (쓴 사람이 읽습니다)<textarea name="note" maxlength="500"></textarea></label><p class="m-r">물음을 옮겨 적지 않습니다. 신고한 사람을 알 수 있는 말도 적지 않습니다.</p>' + btn('가리고 알린다', { action: 'against', id }, 'm-red') + '</div>';
 
-  if (copy && !copy.ruling) h += '<div class="m-card"><h3>신고서</h3><p class="m-s">신고서와 자료는 여기 저장하지 않습니다. 메일에서 쓴 사람에게 직접 보내고, 왔다는 것과 보냈다는 것만 적습니다.</p>'
-    + (copy.papers_at ? '<p>' + day(copy.papers_at) + '에 왔습니다.</p>' + (copy.papers_sent_at ? '<p>' + day(copy.papers_sent_at) + '에 쓴 사람에게 보냈습니다.</p>' : btn('쓴 사람에게 보냈다', { action: 'papers_sent', id })) : btn('신고서가 왔다', { action: 'papers', id })) + '</div>';
+  if (copy && !(copy.ruling && copy.papers_sent_at)) h += '<div class="m-card"><h3>신고서</h3><p class="m-s">신고서와 자료는 여기 저장하지 않습니다. 메일에서 쓴 사람에게 직접 보내고, 왔다는 것과 보냈다는 것만 적습니다.</p>'
+    + (copy.papers_at ? '<p>' + day(copy.papers_at) + '에 왔습니다.</p>' + (copy.papers_sent_at ? '<p>' + day(copy.papers_sent_at) + '에 쓴 사람에게 보냈습니다.</p>' : btn('쓴 사람에게 보냈다', { action: 'papers_sent', id })) : (q.hidden_at ? '' : '<p class="m-r">아직 보이는 물음입니다. 누르면 바로 가려집니다.</p>') + btn('신고서가 왔다', { action: 'papers', id })) + '</div>';
   if (ruled) {
     const can = ruled.reason !== 'copyright' && ((ruled.ruling_told_at && ago(ruled.ruling_told_at) >= 30) || (ruled.objected_at && ruled.ruling_told_at));
-    h += '<div class="m-card"><h3>그다음</h3>' + (ruled.objected_at ? '<p>' + day(ruled.objected_at) + '에 이의가 왔습니다.</p>' : btn('이의가 왔다', { action: 'objected', id }))
+    h += '<div class="m-card"><h3>그다음</h3>' + (ruled.objected_at ? '<p>' + day(ruled.objected_at) + '에 이의가 왔습니다.</p>'
+      // 법의 3일, 7일, 14일은 메일을 연 날이 아니라 받은 날부터 센다(저작권법 시행령 제43조) [캐서린].
+      : ruled.reason === 'copyright' && ruled.papers_at ? '<div data-box><p class="m-s">정당하게 썼다는 자료가 함께 왔고, 맞다고 보일 때 누릅니다.</p><label>메일이 온 날 (연 날이 아닙니다)<input type="date" name="came" value="' + ymd(now) + '" min="' + sinceOf(ruled) + '" max="' + ymd(now) + '"></label>' + btn('이의가 왔다', { action: 'objected', id }) + '</div>' : btn('이의가 왔다', { action: 'objected', id }))
       + (ruled.reason === 'copyright' ? '<p class="m-s">저작권으로 가린 것은 지우지 않고 계속 가려 둡니다.</p>' : can ? btn('지운다', { action: 'erase', id }, 'm-red') : '<p class="m-s">' + (ruled.ruling_told_at ? day(ruled.ruling_told_at, 30) + '부터 지울 수 있습니다.' : '편지가 간 날부터 30일이 지나야 지울 수 있습니다.') + '</p>')
       + '<details><summary>법이 바로 지우라고 한 것이면</summary>' + btn('지금 지운다', { action: 'erase', id, law: 1 }, 'm-red') + '</details></div>';
   }
@@ -187,17 +219,48 @@ export default async (req) => {
       return no ? json({ say: no }) : await see(id, '가렸습니다. 쓴 사람에게 한 시간 안에 편지가 갑니다. 이제 정해 주세요.');
     }
     if (b.action === 'keep') {
+      const q = await one(id);
+      if (!q) return await list(WHY.gone);
+      // ★화면에서 단추를 감춰도 열어 둔 옛 화면으로 누를 수 있다. 이른 되돌리기는 여기서도 막는다.
+      const fight = live(q).find(disputed), copy = live(q).some((c) => c.reason === 'copyright'), drop = !!b.dropped && copy, mailed = byMail(q);
+      if (fight && !drop && notYet(fight)) return json({ say: notYet(fight) });
       const no = await run('rule_question', { p_question: id, p_ruling: 'kept', p_reason: null, p_note: null });
-      return no ? json({ say: no }) : await list(await mail('괜찮다고 정했습니다.'));
+      if (no) return json({ say: no });
+      // 편지보다 먼저 적는다. 편지가 이것을 보고 말을 고른다.
+      if (drop) need(await supabase.from('question_cases').update({ ruling_note: DROPPED }).eq('question_id', id).eq('reason', 'copyright').eq('ended_how', 'restored').is('ruling_told_at', null).select('id'));
+      return await list(await mail(drop ? '되돌렸습니다.' : '괜찮다고 정했습니다.') + (mailed ? ' 메일로 신고한 사람에게는 직접 알려 주세요.' : ''));
     }
     if (b.action === 'against') {
       if (!Object.hasOwn(REASONS, b.reason)) return json({ say: '까닭을 골라 주세요.' });
+      // 신고서 없이도 정할 수 있다. 남의 글을 옮긴 것이 분명하면 알게 된 때 바로 가려야 한다(저작권법 제102조) [캐서린]. 대신 한 번 묻는다.
+      if (b.reason === 'copyright' && !b.sure && String(b.note || '').trim()) {
+        const q = await one(id);
+        if (!q) return await list(WHY.gone);
+        if (!live(q).some((c) => c.reason === 'copyright' && c.papers_at)) return json({ html: page('저작권으로 정할까요', '<div class="m-card m-first" data-box><p class="m-q">' + esc(bare(q.body)) + '</p><p class="m-r">신고서가 오지 않았습니다. 남의 글을 옮긴 것이 분명할 때만 정해 주세요.</p>'
+          + '<label>왜 그런지 (쓴 사람이 읽습니다)<textarea name="note" maxlength="500">' + esc(b.note) + '</textarea></label>' + btn('가리고 알린다', { action: 'against', id, reason: 'copyright', sure: 1 }, 'm-red') + btn('그만둔다', { action: 'see', id }) + '</div>', true), open: true });
+      }
       const no = await run('rule_question', { p_question: id, p_ruling: 'against', p_reason: b.reason, p_note: String(b.note || '').trim().slice(0, 500) });
       return no ? json({ say: no }) : await see(id, await mail('어긋났다고 정했습니다.'));
     }
-    if (b.action === 'papers') { need(await open({ papers_at: now }).eq('reason', 'copyright').is('papers_at', null)); return await see(id, '적었습니다.'); }
+    if (b.action === 'papers') {
+      // ★신고서와 자료가 오면 예외 없이 바로 가린다(약관 7번 저작권 1). 여럿 쌓여 안 가려졌던 물음도 여기서 가려진다.
+      const no = await run('hide_question', { p_question: id, p_reason: 'copyright', p_source: 'mail', p_papers: true });
+      return await see(id, no || '신고서가 온 날을 적었습니다. 물음은 가려져 있습니다.');
+    }
     if (b.action === 'papers_sent') { need(await open({ papers_sent_at: now }).eq('reason', 'copyright').is('papers_sent_at', null)); return await see(id, '적었습니다.'); }
-    if (b.action === 'objected') { need(await open({ objected_at: now }).eq('ruling', 'against')); return await see(id, '적었습니다. 다시 보고 되돌리거나 지워 주세요.'); }
+    if (b.action === 'told') { need(await open({ warned_at: now }).eq('reason', 'copyright').eq('ruling', 'against').not('objected_at', 'is', null).is('warned_at', null)); return await see(id, '적었습니다.'); }
+    if (b.action === 'sued') { need(await open({ warned_at: b.off ? null : SUED }).eq('reason', 'copyright').eq('ruling', 'against').not('objected_at', 'is', null)); return await see(id, '적었습니다.'); }
+    if (b.action === 'objected') {
+      let at = now;
+      if (b.came !== undefined) {
+        const q = await one(id), c = q && ruledOf(q), today = ymd(Date.now());
+        if (!c) return await list(WHY.gone);
+        if (!/^\d{4}-\d\d-\d\d$/.test(b.came) || b.came > today || b.came < sinceOf(c)) return json({ say: '메일이 온 날은 가렸다는 편지가 간 ' + day(c.ruling_told_at || c.ruled_at) + '부터 오늘 사이에서 골라 주세요.' });
+        if (b.came !== today) at = new Date(b.came + 'T12:00:00+09:00').toISOString();
+      }
+      need(await open({ objected_at: at, warned_at: null, alerted_at: null }).eq('ruling', 'against').is('objected_at', null));
+      return await see(id, '적었습니다. 그다음 할 일을 위에서 봐 주세요.');
+    }
     if (b.action === 'erase') {
       if (!b.sure) {
         const q = await one(id);
@@ -208,6 +271,7 @@ export default async (req) => {
       const q = await one(id), toy = q && (marked(q) || (q.member_id === me.memberId && OLD_PRACTICE.includes(q.body))) ? q.question_cases.map((c) => c.id) : [];
       const no = await run('erase_question', { p_question: id, p_law: !!b.law });
       if (no) return await see(id, no);
+      if (b.law) await keepTitle(supabase, q);
       const said = await mail('지웠습니다.');
       if (toy.length) need(await supabase.from('question_cases').delete().in('id', toy));
       return await list(said);
@@ -219,7 +283,7 @@ export default async (req) => {
       need(await supabase.from('member_limits').upsert({ member_id: member, kind: write ? 'write' : 'report', since: now, until, note: write ? note : null }));
       if (!write) return await see(id, '이 회원의 신고는 이제 보고 나서 가립니다.');
       const m = need(await supabase.from('members').select('email').eq('id', member).single());
-      const sent = await post(supabase, { to: m.email, subject: '새 글과 물음을 잠시 멈췄습니다', lines: [(until ? day(until) + '까지' : '다시 알려 드릴 때까지') + ' 새 글과 물음을 올리실 수 없습니다.', note, '쓰던 글과 이미 있는 글은 그대로 있습니다.', '하실 말씀이 있으면 desk@nuh-muh.com으로 보내 주십시오.'] });
+      const sent = await post(supabase, { to: m.email, ...stopLetter(until, note) });
       return await see(id, '멈췄습니다.' + (sent ? '' : ' 그런데 편지가 가지 않았습니다. 메일로 직접 알려 주세요.'));
     }
     if (b.action === 'free') { need(await supabase.from('member_limits').delete().eq('member_id', idOf(b.member)).eq('kind', b.kind === 'write' ? 'write' : 'report')); return await list('풀었습니다.'); }
@@ -240,6 +304,10 @@ export default async (req) => {
     if (b.action === 'unpractice' && !isOpen()) {
       await clearPractice(supabase, { operator: me.memberId });
       return await list('치웠습니다. 안내와 약관 동의도 처음부터 다시 나옵니다.');
+    }
+    if (b.action === 'samples' && !isOpen()) {
+      const { sent, all } = await sendSamples(supabase);
+      return json({ say: sent === all ? '견본 ' + all + '통을 보냈습니다. 메일함을 보세요.' : '견본 ' + all + '통 가운데 ' + sent + '통만 갔습니다. 제이크에게 알려 주세요.' });
     }
     if (b.action === 'rehearser' && !isOpen()) {
       const m = need(await supabase.from('members').select('id').eq('nickname', String(b.nick || '').trim()).eq('status', 'keyholder').maybeSingle());
