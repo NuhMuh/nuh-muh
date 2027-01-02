@@ -11,10 +11,10 @@ const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' })
 
 // 화면이 쓰는 날. 미리보기에서만 주소 끝에 ?day=2027-01-11을 붙여 그날의 화면을 볼 수 있다.
 // 진짜 사이트에서는 듣지 않는다. 듣게 두면 누가 아직 시행되지 않은 글을 지금 글인 것처럼 퍼뜨릴 수 있다.
+export const onPreview = (url) => /^(deploy-preview-\d+--nuh-muh\.netlify\.app|localhost)$/.test(url.hostname);
 export function dayFor(url) {
   const day = url.searchParams.get('day');
-  const rehearsal = /^(deploy-preview-\d+--nuh-muh\.netlify\.app|localhost)$/.test(url.hostname);
-  return rehearsal && /^\d{4}-\d{2}-\d{2}$/.test(day || '') ? day : today();
+  return onPreview(url) && /^\d{4}-\d{2}-\d{2}$/.test(day || '') ? day : today();
 }
 
 export const inForce = (versions, day = today()) => versions.filter((v) => v <= day).at(-1) || null;

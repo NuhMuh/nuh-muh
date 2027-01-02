@@ -8,6 +8,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { getRolesByToken, hasRole } from './_roles.mjs';
 import { REASONS } from './_asking.mjs';
+import { isOpen, marked, bare, MARK, OLD_PRACTICE, addRehearser, clearPractice } from './_gate.mjs';
 import { sendDue, post, esc, day } from './_notices.mjs';
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY);
@@ -16,7 +17,6 @@ const DAY = 86400000;
 const json = (obj) => new Response(JSON.stringify(obj), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const idOf = (v) => { const n = Number(v); return Number.isSafeInteger(n) && n > 0 ? n : null; };
 const need = (r) => { if (r.error) throw new Error(r.error.message); return r.data; };
-const isOpen = () => process.env.QUESTIONS_OPEN === 'yes';
 const ago = (t) => (Date.now() - Date.parse(t)) / DAY;
 
 // 글자를 16px보다 작게 하면 아이폰이 칸을 누를 때 화면을 키운다. 버튼은 손가락 너비(44px)보다 낮지 않게.
@@ -76,7 +76,7 @@ async function openOnes() {
 const names = (q) => [...new Set(live(q).map((c) => REASONS[c.reason]))].join(' / ');
 function card(q) {
   const t = todo(q), first = t.some((x) => x.first);
-  return '<div class="m-card' + (first ? ' m-first' : '') + '"><p class="m-s">' + esc(where(q)) + '</p><p class="m-q">' + esc(q.body) + '</p><p class="m-s">' + esc(names(q)) + '</p>'
+  return '<div class="m-card' + (first ? ' m-first' : '') + '"><p class="m-s">' + esc(where(q)) + '</p><p class="m-q">' + esc(bare(q.body)) + '</p><p class="m-s">' + esc(names(q)) + '</p>'
     + t.map((x) => '<p class="' + (x.first ? 'm-r' : 'm-s') + '">' + esc(x.text) + '</p>').join('') + btn('열어 본다', { action: 'see', id: q.id }) + '</div>';
 }
 
@@ -93,8 +93,11 @@ async function list(say) {
   h += '<details><summary>멈춰 둔 회원 ' + stops.length + '</summary>' + stops.map((s) => '<div class="m-card"><p>' + esc(s.members.nickname) + '</p><p class="m-s">' + (s.kind === 'write' ? '새 글과 물음을 멈춤' : '신고해도 바로 가려지지 않음') + ' · ' + (s.until ? day(s.until) + '까지' : '풀 때까지') + (s.note ? ' · ' + esc(s.note) : '') + '</p>'
     + btn('푼다', { action: 'free', member: s.members.id, kind: s.kind }) + '</div>').join('') + '</details>';
   h += '<div class="m-card" data-box><h3>물음을 찾아서 가리기</h3><p class="m-s">메일로 온 신고나, 신고가 없어도 가려야 할 때 씁니다.</p><label>물음에 든 말이나 쓴 사람의 닉네임<input name="find" maxlength="60" autocomplete="off"></label>' + btn('찾는다', { action: 'find' }) + '</div>';
-  // 물음이 열리기 전에는 볼 것이 없어서 화면을 시험할 수 없다. 운영자 이름으로만 만들고, 열린 뒤에는 이 버튼이 사라진다.
-  if (!isOpen()) h += '<div class="m-card"><h3>연습</h3><p class="m-s">물음은 아직 닫혀 있습니다. 연습 물음은 운영자의 이름으로 만들어지고 다른 사람에게는 보이지 않습니다.</p>' + btn('연습 물음 넷을 만든다', { action: 'practice' }) + btn('연습을 모두 치운다', { action: 'unpractice' }) + '</div>';
+  // 물음이 열리기 전에는 볼 것이 없어서 화면을 시험할 수 없다. 열린 뒤에는 이 자리가 사라진다.
+  const others = isOpen() ? [] : need(await supabase.from('member_agreements').select('members(nickname)').eq('doc', addRehearser.doc));
+  if (!isOpen()) h += '<div class="m-card"><h3>연습</h3><p class="m-s">물음은 아직 닫혀 있습니다. 미리보기 주소에서는 작품 페이지와 글 끝에서 물음을 던져 볼 수 있습니다. 연습한 물음은 진짜 사이트에 보이지 않습니다.</p>'
+    + btn('연습 물음 넷을 만든다', { action: 'practice' }) + btn('연습을 모두 치운다', { action: 'unpractice' }) + '</div>'
+    + '<div class="m-card" data-box><h3>연습할 계정</h3><p class="m-s">내 물음은 내가 신고할 수 없어서, 신고를 해 보려면 내 계정이 하나 더 있어야 합니다. 지금은 운영자' + others.map((o) => ', ' + esc(o.members.nickname)).join('') + '만 연습할 수 있습니다.</p><label>더할 계정의 닉네임<input name="nick" maxlength="40" autocomplete="off" autocapitalize="off"></label>' + btn('더한다', { action: 'rehearser' }) + '</div>';
   return json({ html: page('신고함', h), open: true, say });
 }
 
@@ -107,7 +110,7 @@ async function see(id, say) {
   const past = need(await supabase.from('question_cases').select('reason, ruled_at, ended_how').eq('member_id', q.member_id).eq('ruling', 'against').neq('question_id', id))
     .concat(need(await supabase.from('question_cases').select('reason, ruled_at, ended_how').eq('member_id', q.member_id).eq('ruling', 'against').is('question_id', null)));
   const copy = open.find((c) => c.reason === 'copyright');
-  let h = '<div class="m-card"><p class="m-s">' + esc(where(q)) + '</p>' + (q.quote ? '<blockquote>' + esc(q.quote) + '</blockquote>' : '') + '<p class="m-q">' + esc(q.body) + '</p><p class="m-s">' + esc(who) + ' · ' + day(q.created_at) + '에 던짐</p>'
+  let h = '<div class="m-card"><p class="m-s">' + esc(where(q)) + '</p>' + (q.quote ? '<blockquote>' + esc(q.quote) + '</blockquote>' : '') + '<p class="m-q">' + esc(bare(q.body)) + '</p><p class="m-s">' + esc(who) + ' · ' + day(q.created_at) + '에 던짐</p>'
     + '<p>' + (q.withdrawn_at ? '쓴 사람이 거둔 물음입니다.' : q.hidden_at ? '지금 가려져 있습니다.' : '지금 다른 회원에게 보입니다.') + '</p>' + todo(q).map((t) => '<p class="' + (t.first ? 'm-r' : 'm-s') + '">' + esc(t.text) + '</p>').join('') + '</div>';
 
   h += '<div class="m-card"><h3>들어온 까닭</h3>' + (q.question_cases.map((c) => '<p>' + esc(REASONS[c.reason]) + '<br><span class="m-s">' + day(c.opened_at) + ' · ' + ({ report: '회원의 신고', mail: '메일로 온 신고', operator: '운영자' })[c.source]
@@ -175,7 +178,7 @@ export default async (req) => {
       const found = [].concat(need(await supabase.from('questions').select(FULL).ilike('body', like).order('id', { ascending: false }).limit(30)),
         byName.length ? need(await supabase.from('questions').select(FULL).in('member_id', byName).order('id', { ascending: false }).limit(30)) : []);
       const seen = new Map(found.map((q) => [q.id, q]));
-      return json({ html: page('찾은 물음 ' + seen.size, [...seen.values()].map((q) => '<div class="m-card" data-box><p class="m-s">' + esc(q.members.nickname) + ' · ' + esc(where(q)) + '</p><p class="m-q">' + esc(q.body) + '</p><p class="m-s">' + (q.withdrawn_at ? '거둔 물음' : q.hidden_at ? '가려져 있음' : '보이고 있음') + '</p>' + btn('열어 본다', { action: 'see', id: q.id })
+      return json({ html: page('찾은 물음 ' + seen.size, [...seen.values()].map((q) => '<div class="m-card" data-box><p class="m-s">' + esc(q.members.nickname) + ' · ' + esc(where(q)) + '</p><p class="m-q">' + esc(bare(q.body)) + '</p><p class="m-s">' + (q.withdrawn_at ? '거둔 물음' : q.hidden_at ? '가려져 있음' : '보이고 있음') + '</p>' + btn('열어 본다', { action: 'see', id: q.id })
         + (q.hidden_at ? '' : '<details><summary>지금 가린다</summary><label>까닭<select name="reason">' + options(Object.entries(REASONS)) + '</select></label><label>어떻게 알았나<select name="source">' + options([['mail', '메일로 온 신고'], ['operator', '내가 봄']]) + '</select></label><label><input type="checkbox" name="papers"> 저작권 신고서와 자료가 함께 왔다</label>' + btn('가린다', { action: 'hide', id: q.id }, 'm-red') + '</details>') + '</div>').join('') || '<p class="m-s">없습니다.</p>', true), open: true });
     }
     if (b.action === 'hide') {
@@ -199,10 +202,15 @@ export default async (req) => {
       if (!b.sure) {
         const q = await one(id);
         if (!q) return await list(WHY.gone);
-        return json({ html: page('정말 지울까요', '<div class="m-card m-first"><p class="m-q">' + esc(q.body) + '</p><p>지우면 되돌릴 수 없습니다. 까닭과 날짜만 남습니다.</p>' + btn('지운다', { action: 'erase', id, law: b.law ? 1 : 0, sure: 1 }, 'm-red') + btn('그만둔다', { action: 'see', id }) + '</div>', true), open: true });
+        return json({ html: page('정말 지울까요', '<div class="m-card m-first"><p class="m-q">' + esc(bare(q.body)) + '</p><p>지우면 되돌릴 수 없습니다. 까닭과 날짜만 남습니다.</p>' + btn('지운다', { action: 'erase', id, law: b.law ? 1 : 0, sure: 1 }, 'm-red') + btn('그만둔다', { action: 'see', id }) + '</div>', true), open: true });
       }
+      // 연습이면 편지까지 보낸 뒤 처리 기록도 지운다. 물음이 없어지면 어느 기록이 연습의 것이었는지 알 수 없다.
+      const q = await one(id), toy = q && (marked(q) || (q.member_id === me.memberId && OLD_PRACTICE.includes(q.body))) ? q.question_cases.map((c) => c.id) : [];
       const no = await run('erase_question', { p_question: id, p_law: !!b.law });
-      return no ? await see(id, no) : await list(await mail('지웠습니다.'));
+      if (no) return await see(id, no);
+      const said = await mail('지웠습니다.');
+      if (toy.length) need(await supabase.from('question_cases').delete().in('id', toy));
+      return await list(said);
     }
     if (b.action === 'stop') {
       const member = idOf(b.member), write = b.kind === 'write', days = Number(b.days), note = String(b.note || '').trim().slice(0, 500);
@@ -216,12 +224,12 @@ export default async (req) => {
     }
     if (b.action === 'free') { need(await supabase.from('member_limits').delete().eq('member_id', idOf(b.member)).eq('kind', b.kind === 'write' ? 'write' : 'report')); return await list('풀었습니다.'); }
 
-    // ── 연습 ── 물음이 닫혀 있는 동안만. 운영자 자신의 이름으로만 만들고 지운다.
+    // ── 연습 ── 물음이 닫혀 있는 동안만. 만드는 것마다 표시를 붙이고, 표시가 있는 것만 치운다(_gate.mjs).
     if (b.action === 'practice' && !isOpen()) {
       const w = need(await supabase.from('works').select('id').order('id').limit(1))[0];
       if (!w) return json({ say: '작품이 하나도 없어서 만들 수 없습니다.' });
       const back = (d) => new Date(Date.now() - d * DAY).toISOString();
-      for (const [text, reason, days] of [['연습 물음 하나. 아직 가려지지 않았습니다.', 'offtopic', 0], ['연습 물음 둘. 먼저 봐야 합니다.', 'minor', 1], ['연습 물음 셋. 곧 저절로 되돌아갑니다.', 'person', 27], ['연습 물음 넷. 신고서를 기다리다 7일이 지났습니다.', 'copyright', 8]]) {
+      for (const [text, reason, days] of [['offtopic', 0], ['minor', 1], ['person', 27], ['copyright', 8]].map((x, i) => [OLD_PRACTICE[i] + MARK, ...x])) {
         const hidden = days ? back(days) : null;
         const q = need(await supabase.from('questions').insert({ member_id: me.memberId, work_id: w.id, body: text, created_at: back(days + 1), hidden_at: hidden }).select('id').single());
         const c = need(await supabase.from('question_cases').insert({ question_id: q.id, member_id: me.memberId, reason, source: 'report', opened_at: back(days), hidden_at: hidden, told_at: hidden, alerted_at: now, warned_at: now }).select('id').single());
@@ -230,10 +238,14 @@ export default async (req) => {
       return await list('만들었습니다. 여기서 정하면 가는 편지도 모두 운영자의 메일로 옵니다.');
     }
     if (b.action === 'unpractice' && !isOpen()) {
-      need(await supabase.from('question_cases').delete().eq('member_id', me.memberId));
-      need(await supabase.from('questions').delete().eq('member_id', me.memberId));
-      need(await supabase.from('member_limits').delete().eq('member_id', me.memberId));
-      return await list('치웠습니다.');
+      await clearPractice(supabase, { operator: me.memberId });
+      return await list('치웠습니다. 안내와 약관 동의도 처음부터 다시 나옵니다.');
+    }
+    if (b.action === 'rehearser' && !isOpen()) {
+      const m = need(await supabase.from('members').select('id').eq('nickname', String(b.nick || '').trim()).eq('status', 'keyholder').maybeSingle());
+      if (!m) return json({ say: '그런 닉네임의 회원이 없습니다.' });
+      need(await supabase.from('member_agreements').upsert({ member_id: m.id, ...addRehearser }, { onConflict: 'member_id,doc,version' }));
+      return await list('더했습니다. 미리보기 주소에서 그 계정으로 로그인하면 됩니다.');
     }
   } catch (e) { return json({ say: '무언가 어긋났습니다: ' + e.message }); }
   return none();

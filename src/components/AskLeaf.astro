@@ -1,0 +1,19 @@
+---
+// 글 끝의 빈 뒷장을 붙이는 조각. ★물음이 열렸을 때만 그린다(AskBoard.astro와 같다).
+---
+<script>
+  import { supabase } from '../lib/supabaseClient.js';
+  (async () => {
+    const wrap = document.getElementById('art-wrap');
+    const { data } = await supabase.auth.getSession().catch(() => ({ data: null }));
+    if (!wrap || !data?.session) return;
+    // 글 끝이 두 화면 앞으로 다가왔을 때 부른다. 열었다가 바로 나가는 사람에게까지 서버를 부르지 않는다.
+    const end = new IntersectionObserver(async (seen) => {
+      if (!seen.some((s) => s.isIntersecting)) return;
+      end.disconnect();
+      const { mountLeaf } = await import('../lib/ask/leaf.js');
+      mountLeaf(wrap, Number(wrap.dataset.articleId));
+    }, { rootMargin: '0px 0px 200% 0px' });
+    end.observe(document.querySelector('.site-foot') || wrap);
+  })();
+</script>

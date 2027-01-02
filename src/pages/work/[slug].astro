@@ -2,6 +2,9 @@
 export const prerender = false;
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import ArticleCards from '../../components/ArticleCards.astro';
+import AskBoard from '../../components/AskBoard.astro';
+import { isOpen, rehearsing } from '../../../netlify/functions/_gate.mjs';
+import { KINDS } from '../../../netlify/functions/_asking.mjs';
 import { createClient } from '@supabase/supabase-js';
 
 const supabase = createClient(
@@ -45,6 +48,9 @@ function fmt(iso) {
 const cards = (articles || []).map(a => ({
   title: a.title, slug: a.slug, date: fmt(a.created_at), image: pickImage(a),
 }));
+
+// 물음은 정한 갈래의 작품에만, 열린 뒤에만 있다. 열기 전에는 미리보기 주소에서만 그린다(_gate.mjs).
+const asking = KINDS.includes(work.category) && (isOpen() || rehearsing(Astro.url));
 ---
 <BaseLayout title={work.title + ' — Nuh-Muh'}>
   <div class="topic-wrap">
@@ -56,6 +62,7 @@ const cards = (articles || []).map(a => ({
     {cards.length === 0
       ? <p class="topic-empty">아직 글이 없습니다.</p>
       : <ArticleCards articles={cards} />}
+    {asking && <AskBoard workId={work.id} />}
   </div>
 </BaseLayout>
 

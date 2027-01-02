@@ -1,0 +1,16 @@
+---
+// 작품 페이지 아래의 물음 자리. ★물음이 열렸을 때만 그린다. 닫혀 있으면 이 조각이 통째로 안 나온다.
+// 비로그인 방문자에게는 빈 자리만 있고 아무것도 보이지 않는다. 쪽지는 열쇠가 확인된 뒤에 만들어진다.
+const { workId } = Astro.props;
+---
+<section class="aq-board" id="asks" data-work-id={workId} hidden></section>
+<script>
+  import { supabase } from '../lib/supabaseClient.js';
+  (async () => {
+    const box = document.getElementById('asks');
+    const { data } = await supabase.auth.getSession().catch(() => ({ data: null }));
+    if (!box || !data?.session) return;
+    const { mountBoard } = await import('../lib/ask/board.js');
+    mountBoard(box, Number(box.dataset.workId));
+  })();
+</script>
