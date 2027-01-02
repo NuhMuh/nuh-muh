@@ -86,11 +86,11 @@ const DROPPED_SAY = '신고한 분이 신고를 거두어 되돌렸습니다.';
 export const SUED = new Date(0).toISOString();
 export const disputed = (c) => c.reason === 'copyright' && c.ruling === 'against' && !c.ended_at && !!c.papers_at && !!c.objected_at;
 export const sued = (c) => !!c.warned_at && Date.parse(c.warned_at) === 0;
-// 되돌릴 날. 7일째가 기본이다. 늦게 알렸으면 신고한 사람이 답할 나흘을 남긴다(제때 알렸을 때 남는 날과 같다, 제이크 잠정). 14일은 넘기지 않는다.
+// 되돌릴 날. 7일째가 기본이다. 늦게 알렸으면 신고한 사람이 답할 나흘을 남긴다(제때 알렸을 때 남는 날과 같다). ★14일이 나흘보다 먼저다 [캐서린 확인, 01-02].
 export const backOn = (c) => { const from = Date.parse(c.objected_at), told = c.warned_at && !sued(c) ? Date.parse(c.warned_at) : Date.now();
   return new Date(Math.min(from + 14 * DAY, Math.max(from + 7 * DAY, told + 4 * DAY))); };
 // 한국 날로 견준다. 시각까지 견주면 그날 아침에는 아직 안 된다고 한다.
-const ymd = (t) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date(t));
+export const ymd = (t) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date(t));
 export const reached = (t) => ymd(Date.now()) >= ymd(t);
 
 function hiddenLetter(c) {
