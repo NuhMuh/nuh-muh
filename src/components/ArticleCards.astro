@@ -1,0 +1,248 @@
+---
+// 작품 페이지의 글 카드. 옆으로 넘긴다 [운영자, 01-02].
+// 그림과 값의 출처: 앨리의 「물음과 흔적보기 모형 (01-02)」. 크기와 종이 빛의 짙기는 근사치다.
+import { pickRatios } from '../lib/card-ratio.js';
+
+interface Props {
+  // 새 글부터. image가 없으면 종이 카드로 남는다
+  articles: { title: string; slug: string; date: string; image: string | null }[];
+}
+const { articles } = Astro.props;
+
+const TINTS = 6;   // global.css의 --card-1 ~ --card-6. 첫 화면 넘기 카드와 같은 색을 돌려 쓴다
+const picked = pickRatios(articles.map(() => null)).reverse();
+const cards = articles.map((a, i) => ({
+  ...a,
+  ratio: picked[i].ratio,
+  // 색도 비율처럼 오래된 글부터 센다. 새 글이 나와도 있던 카드의 색이 안 바뀐다
+  tint: ((articles.length - 1 - i) % TINTS) + 1,
+}));
+---
+<div class="ac" data-article-cards>
+  <!-- 넘길 것이 있을 때만 스크립트가 꺼낸다. 글이 한 편이면 누를 것이 없는 버튼이 된다 -->
+  <div class="ac-turn" hidden>
+    <button type="button" data-turn="-1" aria-label="앞의 글">←</button>
+    <button type="button" data-turn="1" aria-label="다음 글">→</button>
+  </div>
+  <!-- role="list": 사파리는 점을 지운 목록을 목록으로 읽어 주지 않는다 -->
+  <ul class="ac-row" role="list">
+    {cards.map(c => (
+      <li style={`--r:${c.ratio}`}>
+        <a class="ac-card" href={'/' + c.slug} style={`--tint:var(--card-${c.tint})`}>
+          {c.image && (
+            <span class="ac-cover" aria-hidden="true"><img src={c.image} alt="" decoding="async" fetchpriority="low" /></span>
+          )}
+          <span class="ac-text">
+            <span class="ac-date">{c.date}</span>
+            <span class="ac-title">{c.title}</span>
+          </span>
+          <span class="ac-arrow" aria-hidden="true">→</span>
+        </a>
+      </li>
+    ))}
+  </ul>
+</div>
+
+<style>
+  .ac { --side: 1.2rem; }
+  .ac-turn { display: flex; justify-content: flex-end; gap: 0.5rem; margin-bottom: 0.7rem; }
+  .ac-turn[hidden] { display: none; }
+  .ac-turn button {
+    width: 44px; height: 44px; font: inherit; font-size: 1.3rem; line-height: 1; color: var(--ink);
+    background: none; border: 1px solid var(--rule-strong); border-radius: 50%; cursor: pointer;
+  }
+  .ac-turn button:disabled { opacity: 0.3; cursor: default; }
+
+  .ac-row {
+    /* 높이는 모두 같고 폭만 다르다. 그래야 비율이 섞여도 한 줄로 가지런하다 */
+    --h: clamp(136px, 43vw, 224px);
+    --pad: 1.4rem;
+    display: flex; gap: 1rem; list-style: none;
+    /* 카드가 화면 끝까지 흘러가게 바깥 여백만큼 밖으로 뺀다 */
+    margin: 0 calc(var(--side) * -1); padding: 0 var(--side); scroll-padding: 0 var(--side);
+    overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none;
+  }
+  .ac-row::-webkit-scrollbar { display: none; }
+  .ac-row li { flex: none; scroll-snap-align: start; height: var(--h); width: calc(var(--h) * var(--r)); }
+
+  .ac-card {
+    position: relative; overflow: hidden;
+    display: flex; flex-direction: column; justify-content: space-between;
+    width: 100%; height: 100%; padding: 1.3rem var(--pad) 1rem;
+    background: var(--tint); border: 1px solid var(--rule); border-radius: 18px;
+    color: var(--ink); text-decoration: none; word-break: keep-all;
+    transition: border-color 0.3s;
+  }
+  /* 테두리를 카드 안쪽에 그린다. 바깥에 그리면 넘기는 줄의 위아래에서 잘린다 */
+  .ac-card:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
+  .ac-text, .ac-arrow { position: relative; z-index: 2; }
+  .ac-date { display: block; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; color: var(--ink-soft); }
+  .ac-title {
+    font-family: 'Noto Serif KR', serif; font-weight: 500; font-size: 1.35rem; line-height: 1.45;
+    margin-top: 0.8rem; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  }
+  .ac-arrow { align-self: flex-end; line-height: 1.6; color: var(--ink-soft); transition: color 0.3s; }
+
+  /* 이미지 — 첫 화면 넘기 카드(WorkCard)처럼 종이 빛을 덮은 채 1.1초에 걸쳐 스민다.
+     거기는 제목이 흩어지지만 여기는 제목을 계속 읽으므로 위쪽 종이 빛을 더 짙게 둔다. */
+  .ac-cover { position: absolute; inset: 0; z-index: 1; opacity: 0; transition: opacity 1.1s ease; }
+  .ac-cover img { display: block; width: 100%; height: 100%; object-fit: cover; filter: sepia(0.05); }
+  .ac-cover::after {
+    content: ''; position: absolute; inset: 0;
+    background: linear-gradient(to bottom, rgba(236,228,207,0.84), rgba(236,228,207,0.68) 50%, rgba(236,228,207,0.42));
+  }
+
+  /* 세로 이미지(.stand) — 자르지 않고 카드 오른쪽에 세운다. 글자가 그 위에 없으므로 종이 빛은 옅다 */
+  .ac-card.stand { --poster: calc(var(--h) * var(--ir)); padding-right: calc(var(--poster) + 0.5rem); }
+  .ac-card.stand .ac-cover {
+    left: auto; width: var(--poster);
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 38%);
+    mask-image: linear-gradient(to right, transparent, #000 38%);
+  }
+  .ac-card.stand .ac-cover::after { background: rgba(236,228,207,0.2); }
+  /* 포스터가 안 보일 때 화살표는 다른 카드와 같은 오른쪽 끝에 있다가, 포스터가 스밀 때 자리를 내준다 */
+  .ac-card.stand .ac-arrow { transform: translateX(calc(var(--poster) + 0.5rem - var(--pad))); transition: transform 0.9s ease, color 0.3s; }
+
+  /* 스미는 때 셋: 커서를 올렸을 때, 자판으로 왔을 때, 폰에서 넘기다 멈췄을 때(.front — 아래 스크립트).
+     hover는 마우스가 있을 때만 건다. 폰에서는 누른 카드에 hover가 눌어붙어 둘이 함께 켜진다 */
+  .ac-card.front .ac-cover, .ac-card:focus-visible .ac-cover { opacity: 1; }
+  .ac-card.front .ac-arrow, .ac-card:focus-visible .ac-arrow { color: var(--ink); }
+  .ac-card.stand.front .ac-arrow, .ac-card.stand:focus-visible .ac-arrow { transform: none; }
+  @media (hover: hover) {
+    .ac-card:hover { border-color: var(--rule-strong); }
+    .ac-card:hover .ac-cover { opacity: 1; }
+    .ac-card:hover .ac-arrow { color: var(--ink); }
+    .ac-card.stand:hover .ac-arrow { transform: none; }
+  }
+
+  @media (max-width: 600px) {
+    .ac-row { --pad: 1.15rem; }
+    .ac-card { padding-top: 1rem; padding-bottom: 0.7rem; }
+    .ac-title { font-size: 1.16rem; line-height: 1.4; margin-top: 0.45rem; }
+  }
+  @media (max-width: 360px) {
+    .ac-row { --pad: 1rem; }
+    .ac-card { padding-top: 0.85rem; padding-bottom: 0.5rem; }
+    .ac-title { font-size: 1.04rem; line-height: 1.36; margin-top: 0.3rem; }
+  }
+  /* 넓은 화면은 줄이 화면 끝이 아니라 가운데서 끝나므로, 잘린 카드가 번져 사라지게 한다 */
+  @media (min-width: 800px) {
+    .ac-row.more {
+      -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--side), #000 calc(100% - 2rem), transparent);
+      mask-image: linear-gradient(to right, transparent, #000 var(--side), #000 calc(100% - 2rem), transparent);
+    }
+    .ac-row.end {
+      -webkit-mask-image: linear-gradient(to right, transparent, #000 2rem);
+      mask-image: linear-gradient(to right, transparent, #000 2rem);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ac-card, .ac-cover, .ac-arrow, .ac-card.stand .ac-arrow { transition: none; }
+  }
+</style>
+
+<script>
+  import { pickRatios } from '../lib/card-ratio.js';
+
+  function start(root: HTMLElement) {
+    const row = root.querySelector<HTMLElement>('.ac-row')!;
+    const turn = root.querySelector<HTMLElement>('.ac-turn')!;
+    const [prev, next] = turn.querySelectorAll('button');
+    const items = [...row.children] as HTMLElement[];
+    const oldestFirst = [...items].reverse();
+    const touch = matchMedia('(hover: none)');
+    const calm = matchMedia('(prefers-reduced-motion: reduce)');
+    const ratios = new Map<HTMLElement, number>();   // 재어 낸 이미지의 가로÷세로
+
+    const card = (li: HTMLElement) => li.firstElementChild as HTMLElement;
+    const edge = () => parseFloat(getComputedStyle(row).paddingLeft);
+    const lefts = () => {
+      const from = row.getBoundingClientRect().left + edge();
+      return items.map(li => li.getBoundingClientRect().left - from);
+    };
+    // 맨 앞에 놓인 카드. 6px은 넘긴 자리가 소수점으로 어긋나는 것을 봐주는 값이다
+    const first = () => lefts().findIndex(x => x > -6);
+
+    function shape(li: HTMLElement, ratio: number, stand: boolean) {
+      li.style.setProperty('--r', String(ratio));
+      card(li).classList.toggle('stand', stand);
+      if (stand) card(li).style.setProperty('--ir', String(ratios.get(li)));
+    }
+    // 이미지를 재거나 글꼴이 들어오거나 화면 폭이 바뀌면 다시 정한다. 보통의 가로 이미지는 서버가 정한 그대로 남는다
+    function arrange() {
+      const result = pickRatios(oldestFirst.map(li => ratios.get(li) ?? null), (i, ratio, stand) => {
+        const li = oldestFirst[i];
+        shape(li, ratio, stand);
+        const title = li.querySelector<HTMLElement>('.ac-title')!;
+        const arrow = li.querySelector<HTMLElement>('.ac-arrow')!;
+        return title.scrollHeight <= title.clientHeight + 1
+          && title.getBoundingClientRect().bottom <= arrow.getBoundingClientRect().top + 3;
+      });
+      result.forEach((r, i) => shape(oldestFirst[i], r.ratio, r.stand));
+      update();
+    }
+
+    let rest = 0;
+    function update() {
+      const room = row.scrollWidth - row.clientWidth;
+      const end = row.scrollLeft > room - 4;
+      turn.hidden = room < 4;
+      prev.disabled = row.scrollLeft < 4;
+      next.disabled = end;
+      row.classList.toggle('more', room >= 4 && !end);
+      row.classList.toggle('end', room >= 4 && end);
+      clearTimeout(rest);
+      rest = window.setTimeout(settle, 160);
+    }
+    // 폰에는 커서를 올리는 동작이 없다. 넘기다 멈추면 맨 앞에 놓인 카드의 이미지가 스민다
+    function settle() {
+      const room = row.scrollWidth - row.clientWidth;
+      // 끝까지 넘겼으면 마지막 카드다. 화면이 넓으면 마지막 카드가 맨 앞자리까지 오지 못한다
+      const at = room >= 4 && row.scrollLeft > room - 4 ? items.length - 1 : first();
+      items.forEach((li, i) => card(li).classList.toggle('front', touch.matches && i === at));
+    }
+
+    const bring = (i: number) => row.scrollBy({ left: lefts()[i], behavior: calm.matches ? 'auto' : 'smooth' });
+    turn.addEventListener('click', e => {
+      const button = (e.target as HTMLElement).closest('button');
+      if (!button) return;
+      bring(Math.max(0, Math.min(items.length - 1, first() + Number(button.dataset.turn))));
+    });
+    // 자판으로 옮겨 온 카드가 줄 밖에 걸쳐 있으면 앞으로 데려온다.
+    // 브라우저가 스스로 보이게 밀어 주지만, 카드 자리에 맞춰 멈추는 규칙(scroll-snap)이 도로 되돌려 잘린 채 남는다
+    row.addEventListener('focusin', e => {
+      const i = items.findIndex(li => li.contains(e.target as Node));
+      if (i < 0 || !card(items[i]).matches(':focus-visible')) return;
+      const box = items[i].getBoundingClientRect(), view = row.getBoundingClientRect();
+      if (box.left < view.left || box.right > view.right) bring(i);
+    });
+    row.addEventListener('scroll', update, { passive: true });
+    touch.addEventListener('change', settle);
+
+    items.forEach(li => {
+      const img = li.querySelector('img');
+      if (!img) return;
+      const measure = () => {
+        if (!img.naturalWidth || !img.naturalHeight) return;
+        ratios.set(li, img.naturalWidth / img.naturalHeight);
+        arrange();
+      };
+      // 이미지 주소가 죽었으면 종이 카드로 남긴다
+      const drop = () => { img.parentElement!.remove(); };
+      if (img.complete) { img.naturalWidth ? measure() : drop(); }
+      else { img.addEventListener('load', measure); img.addEventListener('error', drop); }
+    });
+
+    let width = row.clientWidth;
+    new ResizeObserver(() => {
+      // 카드 폭을 바꾸는 것도 이 줄의 크기 변화로 들어올 수 있어, 폭이 정말 바뀌었을 때만 다시 정한다
+      if (row.clientWidth === width) return;
+      width = row.clientWidth;
+      arrange();
+    }).observe(row);
+    document.fonts?.ready.then(arrange);
+    arrange();
+  }
+  document.querySelectorAll<HTMLElement>('[data-article-cards]').forEach(start);
+</script>
