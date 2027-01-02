@@ -142,6 +142,13 @@ export default async (req) => {
     return json({ status: data.length ? 'ok' : 'stale' });
   }
 
+  // ── 잠시 멈춘 회원 ── 새 글을 넣는 것과 선반에 올리는 것만 막는다(이용약관 9번). 쓰던 글은 남고, 있던 글은 고치고 내리고 버릴 수 있다.
+  // ★표를 못 읽으면 멈추지 않은 것으로 본다. 이 표 하나 때문에 모두의 글쓰기가 서면 안 된다.
+  if ((body.action === 'save' && !body.bundle_id) || body.action === 'raise') {
+    const { data: stop } = await supabase.from('member_limits').select('until').eq('member_id', who.member.id).eq('kind', 'write').maybeSingle();
+    if (stop && (!stop.until || Date.parse(stop.until) > Date.now())) return json({ status: 'paused' });
+  }
+
   // ── 가방에 넣는다 / 고친 글로 바꾼다 ──
   // 자리는 안 건드린다. 선반에 있던 글이면 선반에서 그대로 바뀐다. 네 표를 한꺼번에 쓰는 일은 DB 함수가 한다.
   if (body.action === 'save') {

@@ -40,6 +40,7 @@ const T = {
   offline: '지금은 저장이 안 되네. 잠시 뒤에 다시 해 보겠네.',
   forked: '다른 곳에서도 이 글을 썼더군. 여기서 쓴 것은 따로 두겠네.', newer: '다른 곳에서 더 쓴 글을 가져왔네.', elsewhere: '이 글은 이제 책상에 없네. 다른 곳에서 넣었거나 버린 모양이네.',
   missing: '가방에서 없어진 것은 이 글에서도 빠졌네.', failed: '무언가 어긋났네.', lost: '거미가 길을 잃었군.',
+  paused: '지금은 새 글을 넣을 수 없네. 쓰던 글은 책상에 그대로 있네. 까닭은 편지로 보냈네.',   // [제이크 임시]
 };
 const SAVE_AFTER = 700;      // 손을 멈춘 뒤 저절로 저장하기까지
 const RETRY_AFTER = 5000;    // 끊겼을 때 다시 해 보기까지
@@ -481,7 +482,7 @@ export function mountDesk({ dk, deskBtn, root, call, primeToken, isRolling, fit,
     try { r = await queue(() => call({ action: 'save', bundle_id: d.bundle || undefined, draft_id: d.id || undefined, rev: d.rev, piece: bodyOf(d) })); } catch (e) { r = null; }
     if (!r || r.status !== 'ok') {
       if (r && r.status === 'stale') { await refresh(); return; }       // refreshed()가 더 쓴 글로 바꿔 놓고 알린다
-      tell(r ? T.failed : T.lost); if (r) refresh();
+      tell(!r ? T.lost : r.status === 'paused' ? T.paused : T.failed); if (r) refresh();
       return;
     }
     d.done = true; cur = null; picks = []; at = ''; unstow();

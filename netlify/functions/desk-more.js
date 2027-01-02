@@ -1,0 +1,240 @@
+// 발행소에서 운영자에게만 보이는 자리 — 신고된 물음을 보고 정한다("신고함"은 제이크가 지은 임시 이름이다).
+//
+// ★운영자가 아니면 없는 주소처럼 404로 답한다. "권한이 없다"고 하면 있다는 것을 알려 주는 셈이다.
+// ★화면의 글자와 모양을 모두 여기서 만들어 보낸다. 발행소 페이지는 누구나 열어 볼 수 있는 정적 파일이라,
+//   거기 적으면 운영자가 아닌 사람도 페이지의 속을 열어 이런 자리가 있다는 것을 안다.
+// ★회원이 쓴 글자는 반드시 esc()를 거친다. 물음에 숨긴 코드가 운영자의 화면에서 돌면 운영자의 힘을 빼앗긴다.
+
+import { createClient } from '@supabase/supabase-js';
+import { getRolesByToken, hasRole } from './_roles.mjs';
+import { REASONS } from './_asking.mjs';
+import { sendDue, post, esc, day } from './_notices.mjs';
+
+const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY);
+const DAY = 86400000;
+
+const json = (obj) => new Response(JSON.stringify(obj), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+const idOf = (v) => { const n = Number(v); return Number.isSafeInteger(n) && n > 0 ? n : null; };
+const need = (r) => { if (r.error) throw new Error(r.error.message); return r.data; };
+const isOpen = () => process.env.QUESTIONS_OPEN === 'yes';
+const ago = (t) => (Date.now() - Date.parse(t)) / DAY;
+
+// 글자를 16px보다 작게 하면 아이폰이 칸을 누를 때 화면을 키운다. 버튼은 손가락 너비(44px)보다 낮지 않게.
+const CSS = `<style>
+#desk-more{font-family:'Noto Serif KR',serif;color:var(--ink);line-height:1.7;word-break:keep-all;overflow-wrap:anywhere}
+#desk-more .m-card{border:1px solid var(--rule);border-radius:4px;padding:1rem;margin:0 0 .9rem;background:rgba(255,255,255,.35)}
+#desk-more .m-card.m-first{border-color:var(--mark)}
+#desk-more h2{font-size:1.25rem;font-weight:600;margin:1.6rem 0 .7rem}#desk-more h3{font-size:1rem;font-weight:600;margin:0 0 .5rem}
+#desk-more p{margin:0 0 .5rem}#desk-more .m-q{font-size:1.15rem;margin:.2rem 0 .6rem}#desk-more .m-s{font-size:.88rem;color:var(--ink-soft)}#desk-more .m-r{color:var(--mark)}
+#desk-more blockquote{margin:0 0 .6rem;padding-left:.8rem;border-left:2px solid var(--rule-strong);color:var(--ink-soft)}
+#desk-more button{font:inherit;font-size:1rem;min-height:46px;width:100%;padding:.5rem .9rem;margin:.3rem 0;border:1px solid var(--rule-strong);border-radius:4px;background:none;color:var(--ink);cursor:pointer;text-align:center}
+#desk-more button.m-main{background:var(--ink);color:var(--paper-letter);border-color:var(--ink)}#desk-more button.m-red{color:var(--mark);border-color:var(--mark)}
+#desk-more button:disabled{opacity:.45;cursor:default}
+#desk-more label{display:block;font-size:.92rem;margin:.5rem 0 .2rem}
+#desk-more input:not([type=checkbox]),#desk-more select,#desk-more textarea{font:inherit;font-size:16px;width:100%;min-height:46px;padding:.5rem .7rem;border:1px solid var(--rule-strong);border-radius:4px;background:rgba(255,255,255,.5);color:var(--ink)}
+#desk-more textarea{min-height:6rem}#desk-more [data-say]{color:var(--mark);min-height:1.4rem}
+#desk-more details{margin:0 0 .9rem}#desk-more summary{min-height:44px;padding:.5rem 0;cursor:pointer}
+</style>`;
+const btn = (label, ask, kind = '') => '<button type="button" class="' + kind + '" data-ask="' + esc(JSON.stringify(ask)) + '">' + esc(label) + '</button>';
+const page = (title, inner, back) => CSS + btn(back ? '목록으로' : '닫고 글쓰기로', back ? { action: 'list' } : { action: 'door', close: 1 }) + '<h2>' + esc(title) + '</h2><p data-say role="status"></p>' + inner;
+const options = (list, now) => list.map(([v, t]) => '<option value="' + esc(v) + '"' + (v === now ? ' selected' : '') + '>' + esc(t) + '</option>').join('');
+
+const FULL = 'id, body, quote, created_at, withdrawn_at, hidden_at, member_id, members!questions_member_id_fkey(nickname), works!questions_work_id_fkey(title, slug), '
+  + 'articles!questions_article_id_fkey(title, slug, works(title)), question_cases(*), question_reports(reason, created_at, told_at, tries, reporter_id, members!question_reports_reporter_id_fkey(nickname))';
+const live = (q) => q.question_cases.filter((c) => !c.ended_at);
+const ruledOf = (q) => live(q).find((c) => c.ruling === 'against');
+const where = (q) => (q.articles ? (q.articles.works ? '「' + q.articles.works.title + '」의 글 「' : '글 「') + q.articles.title + '」' : q.works ? '「' + q.works.title + '」' : '') + (q.quote ? '의 문장' : '');
+
+// 지금 운영자가 해야 할 것을 한 줄씩. first면 맨 위로 온다.
+function todo(q) {
+  const out = [], add = (first, text) => out.push({ first, text });
+  const ruled = ruledOf(q);
+  for (const c of live(q)) {
+    if (c.ruling) {
+      if (c.objected_at) add(true, '이의가 왔습니다. 다시 보고 정해 주세요.');
+      else if (c.ruling_told_at && c.reason === 'copyright') add(false, '계속 가려 둡니다. 할 일은 없습니다.');
+      else if (c.ruling_told_at) { const ok = ago(c.ruling_told_at) >= 30; add(ok, ok ? '30일 동안 말이 없었습니다. 지울 수 있습니다.' : day(c.ruling_told_at, 30) + '까지 이의를 기다립니다.'); }
+      else if (c.tries >= 5) add(true, '쓴 사람에게 편지가 가지 않았습니다. 30일을 아직 세지 않습니다.');
+    } else if (ruled) continue;
+    else if (c.reason === 'minor') add(true, '아동과 청소년에 관한 신고입니다. 먼저 봐 주세요.');
+    else if (c.reason === 'person' && c.hidden_at) add(ago(c.hidden_at) >= 25, day(c.hidden_at, 30) + '에 저절로 되돌아갑니다.');
+    else if (c.reason === 'copyright' && c.hidden_at) {
+      if (c.papers_at && !c.papers_sent_at) add(true, '신고서를 쓴 사람에게 ' + day(c.papers_at, 3) + '까지 보내야 합니다.');
+      else if (!c.papers_at) add(ago(c.hidden_at) >= 7, ago(c.hidden_at) >= 7 ? '7일이 지났습니다. 신고서가 안 왔으면 되돌려 주세요.' : day(c.hidden_at, 7) + '까지 신고서를 기다립니다.');
+    } else if (!c.hidden_at) add(false, '아직 보입니다. 보고 정해 주세요.');
+    if (!c.ruling && c.tries >= 5 && !c.told_at) add(true, '쓴 사람에게 가렸다는 편지가 가지 않았습니다.');
+  }
+  return out;
+}
+
+async function openOnes() {
+  const cases = need(await supabase.from('question_cases').select('question_id').is('ended_at', null).not('question_id', 'is', null));
+  const ids = [...new Set(cases.map((c) => c.question_id))];
+  return ids.length ? need(await supabase.from('questions').select(FULL).in('id', ids).order('id', { ascending: false })) : [];
+}
+
+const names = (q) => [...new Set(live(q).map((c) => REASONS[c.reason]))].join(' / ');
+function card(q) {
+  const t = todo(q), first = t.some((x) => x.first);
+  return '<div class="m-card' + (first ? ' m-first' : '') + '"><p class="m-s">' + esc(where(q)) + '</p><p class="m-q">' + esc(q.body) + '</p><p class="m-s">' + esc(names(q)) + '</p>'
+    + t.map((x) => '<p class="' + (x.first ? 'm-r' : 'm-s') + '">' + esc(x.text) + '</p>').join('') + btn('열어 본다', { action: 'see', id: q.id }) + '</div>';
+}
+
+async function list(say) {
+  const all = await openOnes(), rank = (q) => (live(q).some((c) => c.reason === 'minor' && !c.ruling) ? 0 : todo(q).some((x) => x.first) ? 1 : 2);
+  const wait = all.filter((q) => !ruledOf(q)), done = all.filter(ruledOf);
+  const holds = need(await supabase.from('question_holds').select('*').order('delete_at'));
+  const stops = need(await supabase.from('member_limits').select('kind, until, note, members(id, nickname)').order('since'));
+  const sort = (l) => l.slice().sort((a, b) => rank(a) - rank(b) || b.id - a.id).map(card).join('');
+  let h = '<h3>정해야 할 것 ' + wait.length + '</h3>' + (sort(wait) || '<p class="m-s">없습니다.</p>');
+  h += '<h3>어긋났다고 정한 것 ' + done.length + '</h3>' + (sort(done) || '<p class="m-s">없습니다.</p>');
+  h += '<details><summary>따로 보관하는 것 ' + holds.length + '</summary><p class="m-s">신고된 뒤에 쓴 사람이 버렸거나 탈퇴한 물음입니다. 날이 되면 저절로 지워집니다.</p>'
+    + holds.map((x) => '<div class="m-card"><p class="m-s">' + esc(x.nickname) + ' · ' + esc(x.target) + '</p>' + (x.quote ? '<blockquote>' + esc(x.quote) + '</blockquote>' : '') + '<p class="m-q">' + esc(x.body) + '</p><p class="m-s">' + esc(REASONS[x.reason]) + ' · ' + day(x.delete_at) + '에 지워집니다</p></div>').join('') + '</details>';
+  h += '<details><summary>멈춰 둔 회원 ' + stops.length + '</summary>' + stops.map((s) => '<div class="m-card"><p>' + esc(s.members.nickname) + '</p><p class="m-s">' + (s.kind === 'write' ? '새 글과 물음을 멈춤' : '신고해도 바로 가려지지 않음') + ' · ' + (s.until ? day(s.until) + '까지' : '풀 때까지') + (s.note ? ' · ' + esc(s.note) : '') + '</p>'
+    + btn('푼다', { action: 'free', member: s.members.id, kind: s.kind }) + '</div>').join('') + '</details>';
+  h += '<div class="m-card" data-box><h3>물음을 찾아서 가리기</h3><p class="m-s">메일로 온 신고나, 신고가 없어도 가려야 할 때 씁니다.</p><label>물음에 든 말이나 쓴 사람의 닉네임<input name="find" maxlength="60" autocomplete="off"></label>' + btn('찾는다', { action: 'find' }) + '</div>';
+  // 물음이 열리기 전에는 볼 것이 없어서 화면을 시험할 수 없다. 운영자 이름으로만 만들고, 열린 뒤에는 이 버튼이 사라진다.
+  if (!isOpen()) h += '<div class="m-card"><h3>연습</h3><p class="m-s">물음은 아직 닫혀 있습니다. 연습 물음은 운영자의 이름으로 만들어지고 다른 사람에게는 보이지 않습니다.</p>' + btn('연습 물음 넷을 만든다', { action: 'practice' }) + btn('연습을 모두 치운다', { action: 'unpractice' }) + '</div>';
+  return json({ html: page('신고함', h), open: true, say });
+}
+
+async function one(id) { return need(await supabase.from('questions').select(FULL).eq('id', id).maybeSingle()); }
+
+async function see(id, say) {
+  const q = await one(id);
+  if (!q) return list('그 물음은 이제 없습니다. 쓴 사람이 버렸을 수 있습니다.');
+  const open = live(q), ruled = ruledOf(q), who = q.members.nickname;
+  const past = need(await supabase.from('question_cases').select('reason, ruled_at, ended_how').eq('member_id', q.member_id).eq('ruling', 'against').neq('question_id', id))
+    .concat(need(await supabase.from('question_cases').select('reason, ruled_at, ended_how').eq('member_id', q.member_id).eq('ruling', 'against').is('question_id', null)));
+  const copy = open.find((c) => c.reason === 'copyright');
+  let h = '<div class="m-card"><p class="m-s">' + esc(where(q)) + '</p>' + (q.quote ? '<blockquote>' + esc(q.quote) + '</blockquote>' : '') + '<p class="m-q">' + esc(q.body) + '</p><p class="m-s">' + esc(who) + ' · ' + day(q.created_at) + '에 던짐</p>'
+    + '<p>' + (q.withdrawn_at ? '쓴 사람이 거둔 물음입니다.' : q.hidden_at ? '지금 가려져 있습니다.' : '지금 다른 회원에게 보입니다.') + '</p>' + todo(q).map((t) => '<p class="' + (t.first ? 'm-r' : 'm-s') + '">' + esc(t.text) + '</p>').join('') + '</div>';
+
+  h += '<div class="m-card"><h3>들어온 까닭</h3>' + (q.question_cases.map((c) => '<p>' + esc(REASONS[c.reason]) + '<br><span class="m-s">' + day(c.opened_at) + ' · ' + ({ report: '회원의 신고', mail: '메일로 온 신고', operator: '운영자' })[c.source]
+      + (c.ruling === 'kept' ? ' · 괜찮다고 봄' : c.ended_how === 'timeout' ? ' · 30일이 지나 되돌림' : c.ruling ? ' · 어긋났다고 정함' : '') + '</span></p>' + (c.ruling_note ? '<blockquote>' + esc(c.ruling_note) + '</blockquote>' : '')).join('') || '<p class="m-s">없습니다.</p>')
+    + (q.question_reports.length ? '<details><summary>신고한 사람 (나만 봅니다)</summary>' + q.question_reports.map((r) => '<p>' + esc(r.members ? r.members.nickname : '떠난 회원') + '<br><span class="m-s">' + esc(REASONS[r.reason]) + ' · ' + day(r.created_at) + '</span></p>'
+      + (r.reporter_id ? btn('이 회원의 신고는 보고 나서 가린다', { action: 'stop', kind: 'report', member: r.reporter_id, id }) : '')).join('') + '</details>' : '') + '</div>';
+
+  if (open.length) h += '<div class="m-card"><h3>' + (q.hidden_at ? '되돌린다' : '괜찮다고 본다') + '</h3><p class="m-s">' + (q.hidden_at ? '다시 보이게 하고 쓴 사람과 신고한 사람에게 알립니다.' : '그대로 두고 신고한 사람에게 알립니다.') + ' 같은 까닭의 신고로는 다시 저절로 가려지지 않습니다.</p>'
+    + (copy && copy.ruling && copy.objected_at ? '<p class="m-r">저작권은 이의를 받은 날부터 7일에서 14일 사이(' + day(copy.objected_at, 7) + '~' + day(copy.objected_at, 14) + ')에 되돌리고, 그 전 3일 안에 신고한 사람에게 되돌릴 날을 메일로 알려야 합니다.</p>' : '')
+    + btn(q.hidden_at ? '되돌린다' : '괜찮다고 본다', { action: 'keep', id }, 'm-main') + '</div>';
+
+  const main = open.find((c) => c.hidden_at) || open[0];
+  h += '<div class="m-card" data-box><h3>' + (ruled ? '까닭을 고쳐 다시 알린다' : '어긋났다고 정한다') + '</h3><p class="m-s">가리고, 적은 까닭을 쓴 사람에게 편지로 보냅니다.</p><label>약속의 어디에 어긋나나<select name="reason">' + options(Object.entries(REASONS), ruled ? ruled.reason : main ? main.reason : 'offtopic') + '</select></label>'
+    + '<label>왜 그런지 (쓴 사람이 읽습니다)<textarea name="note" maxlength="500"></textarea></label><p class="m-r">물음을 옮겨 적지 않습니다. 신고한 사람을 알 수 있는 말도 적지 않습니다.</p>' + btn('가리고 알린다', { action: 'against', id }, 'm-red') + '</div>';
+
+  if (copy && !copy.ruling) h += '<div class="m-card"><h3>신고서</h3><p class="m-s">신고서와 자료는 여기 저장하지 않습니다. 메일에서 쓴 사람에게 직접 보내고, 왔다는 것과 보냈다는 것만 적습니다.</p>'
+    + (copy.papers_at ? '<p>' + day(copy.papers_at) + '에 왔습니다.</p>' + (copy.papers_sent_at ? '<p>' + day(copy.papers_sent_at) + '에 쓴 사람에게 보냈습니다.</p>' : btn('쓴 사람에게 보냈다', { action: 'papers_sent', id })) : btn('신고서가 왔다', { action: 'papers', id })) + '</div>';
+  if (ruled) {
+    const can = ruled.reason !== 'copyright' && ((ruled.ruling_told_at && ago(ruled.ruling_told_at) >= 30) || (ruled.objected_at && ruled.ruling_told_at));
+    h += '<div class="m-card"><h3>그다음</h3>' + (ruled.objected_at ? '<p>' + day(ruled.objected_at) + '에 이의가 왔습니다.</p>' : btn('이의가 왔다', { action: 'objected', id }))
+      + (ruled.reason === 'copyright' ? '<p class="m-s">저작권으로 가린 것은 지우지 않고 계속 가려 둡니다.</p>' : can ? btn('지운다', { action: 'erase', id }, 'm-red') : '<p class="m-s">' + (ruled.ruling_told_at ? day(ruled.ruling_told_at, 30) + '부터 지울 수 있습니다.' : '편지가 간 날부터 30일이 지나야 지울 수 있습니다.') + '</p>')
+      + '<details><summary>법이 바로 지우라고 한 것이면</summary>' + btn('지금 지운다', { action: 'erase', id, law: 1 }, 'm-red') + '</details></div>';
+  }
+  h += '<div class="m-card" data-box><h3>' + esc(who) + '</h3><p class="m-s">지난 1년 동안 다른 물음이 어긋난 일 ' + past.length + '번' + past.map((c) => '<br>' + day(c.ruled_at) + ' · ' + esc(REASONS[c.reason])).join('') + '</p>'
+    + '<details><summary>새 글과 물음을 잠시 멈춘다</summary><p class="m-s">까닭을 편지로 알립니다. 쓰던 글과 있던 글은 그대로 있습니다.</p><label>얼마나<select name="days">' + options([['7', '7일'], ['30', '30일'], ['', '풀 때까지']]) + '</select></label><label>까닭 (이 회원이 읽습니다)<textarea name="note" maxlength="500"></textarea></label>' + btn('멈춘다', { action: 'stop', kind: 'write', member: q.member_id, id }, 'm-red') + '</details></div>';
+  return json({ html: page('물음 하나', h, true), open: true, say });
+}
+
+// 바뀐 것을 먼저 적고 편지를 보낸다. 편지가 실패해도 정한 것은 남고, 한 시간마다 다시 보낸다.
+async function mail(ok) {
+  try { await sendDue(supabase, false); } catch (e) { return ok + ' 편지는 아직 가지 않았습니다(' + e.message + '). 한 시간 안에 다시 보냅니다.'; }
+  return ok;
+}
+const WHY = { gone: '그 물음은 이제 없습니다.', 'say why': '왜 그런지 적어야 합니다.', 'too early': '아직 지울 수 없습니다.' };
+
+export default async (req) => {
+  const none = () => new Response('Not Found', { status: 404 });
+  if (req.method !== 'POST') return none();
+  let b;
+  try { b = await req.json(); } catch (e) { return none(); }
+  let me;
+  try { me = await getRolesByToken(supabase, b && b.token); } catch (e) { return none(); }
+  if (!me.ok || !hasRole(me.roles, 'operator')) return none();
+
+  const id = idOf(b.id), run = async (name, args) => { const { error } = await supabase.rpc(name, args); return error ? WHY[error.message] || error.message : null; };
+  const open = (patch) => supabase.from('question_cases').update(patch).eq('question_id', id).is('ended_at', null);
+  const now = new Date().toISOString();
+  try {
+    // 발행소에 들어왔을 때 보이는 문 하나. 표가 아직 없으면(SQL을 실행하기 전) 아무것도 안 보인다.
+    if (b.action === 'door') {
+      let all;
+      try { await supabase.rpc('sweep_questions'); all = await openOnes(); } catch (e) { return json({ html: '', open: false }); }
+      const wait = all.filter((q) => !ruledOf(q)).length, first = all.filter((q) => todo(q).some((t) => t.first)).length;
+      return json({ html: CSS + btn('신고함' + (wait ? ' · 정할 것 ' + wait : '') + (first ? ' · 먼저 볼 것 ' + first : ''), { action: 'list' }, first ? 'm-red' : ''), open: false });
+    }
+    if (b.action === 'list') return await list();
+    if (b.action === 'see') return await see(id);
+
+    if (b.action === 'find') {
+      // 고르는 말의 %와 _는 찾기에서 "아무 글자"로 읽히므로 그대로의 글자로 바꾼다.
+      const word = String(b.find || '').trim().slice(0, 60);
+      if (!word) return json({ say: '찾을 말을 적어 주세요.' });
+      const like = '%' + word.replace(/[\\%_]/g, '\\$&') + '%';
+      const byName = need(await supabase.from('members').select('id').ilike('nickname', like).limit(50)).map((m) => m.id);
+      const found = [].concat(need(await supabase.from('questions').select(FULL).ilike('body', like).order('id', { ascending: false }).limit(30)),
+        byName.length ? need(await supabase.from('questions').select(FULL).in('member_id', byName).order('id', { ascending: false }).limit(30)) : []);
+      const seen = new Map(found.map((q) => [q.id, q]));
+      return json({ html: page('찾은 물음 ' + seen.size, [...seen.values()].map((q) => '<div class="m-card" data-box><p class="m-s">' + esc(q.members.nickname) + ' · ' + esc(where(q)) + '</p><p class="m-q">' + esc(q.body) + '</p><p class="m-s">' + (q.withdrawn_at ? '거둔 물음' : q.hidden_at ? '가려져 있음' : '보이고 있음') + '</p>' + btn('열어 본다', { action: 'see', id: q.id })
+        + (q.hidden_at ? '' : '<details><summary>지금 가린다</summary><label>까닭<select name="reason">' + options(Object.entries(REASONS)) + '</select></label><label>어떻게 알았나<select name="source">' + options([['mail', '메일로 온 신고'], ['operator', '내가 봄']]) + '</select></label><label><input type="checkbox" name="papers"> 저작권 신고서와 자료가 함께 왔다</label>' + btn('가린다', { action: 'hide', id: q.id }, 'm-red') + '</details>') + '</div>').join('') || '<p class="m-s">없습니다.</p>', true), open: true });
+    }
+    if (b.action === 'hide') {
+      if (!Object.hasOwn(REASONS, b.reason)) return json({ say: '까닭을 골라 주세요.' });
+      const no = await run('hide_question', { p_question: id, p_reason: b.reason, p_source: b.source === 'mail' ? 'mail' : 'operator', p_papers: b.reason === 'copyright' && b.papers === true });
+      return no ? json({ say: no }) : await see(id, '가렸습니다. 쓴 사람에게 한 시간 안에 편지가 갑니다. 이제 정해 주세요.');
+    }
+    if (b.action === 'keep') {
+      const no = await run('rule_question', { p_question: id, p_ruling: 'kept', p_reason: null, p_note: null });
+      return no ? json({ say: no }) : await list(await mail('괜찮다고 정했습니다.'));
+    }
+    if (b.action === 'against') {
+      if (!Object.hasOwn(REASONS, b.reason)) return json({ say: '까닭을 골라 주세요.' });
+      const no = await run('rule_question', { p_question: id, p_ruling: 'against', p_reason: b.reason, p_note: String(b.note || '').trim().slice(0, 500) });
+      return no ? json({ say: no }) : await see(id, await mail('어긋났다고 정했습니다.'));
+    }
+    if (b.action === 'papers') { need(await open({ papers_at: now }).eq('reason', 'copyright').is('papers_at', null)); return await see(id, '적었습니다.'); }
+    if (b.action === 'papers_sent') { need(await open({ papers_sent_at: now }).eq('reason', 'copyright').is('papers_sent_at', null)); return await see(id, '적었습니다.'); }
+    if (b.action === 'objected') { need(await open({ objected_at: now }).eq('ruling', 'against')); return await see(id, '적었습니다. 다시 보고 되돌리거나 지워 주세요.'); }
+    if (b.action === 'erase') {
+      if (!b.sure) {
+        const q = await one(id);
+        if (!q) return await list(WHY.gone);
+        return json({ html: page('정말 지울까요', '<div class="m-card m-first"><p class="m-q">' + esc(q.body) + '</p><p>지우면 되돌릴 수 없습니다. 까닭과 날짜만 남습니다.</p>' + btn('지운다', { action: 'erase', id, law: b.law ? 1 : 0, sure: 1 }, 'm-red') + btn('그만둔다', { action: 'see', id }) + '</div>', true), open: true });
+      }
+      const no = await run('erase_question', { p_question: id, p_law: !!b.law });
+      return no ? await see(id, no) : await list(await mail('지웠습니다.'));
+    }
+    if (b.action === 'stop') {
+      const member = idOf(b.member), write = b.kind === 'write', days = Number(b.days), note = String(b.note || '').trim().slice(0, 500);
+      if (write && !note) return json({ say: '까닭을 적어야 합니다.' });
+      const until = write && days > 0 && days <= 365 ? new Date(Date.now() + days * DAY).toISOString() : null;
+      need(await supabase.from('member_limits').upsert({ member_id: member, kind: write ? 'write' : 'report', since: now, until, note: write ? note : null }));
+      if (!write) return await see(id, '이 회원의 신고는 이제 보고 나서 가립니다.');
+      const m = need(await supabase.from('members').select('email').eq('id', member).single());
+      const sent = await post(supabase, { to: m.email, subject: '새 글과 물음을 잠시 멈췄습니다', lines: [(until ? day(until) + '까지' : '다시 알려 드릴 때까지') + ' 새 글과 물음을 올리실 수 없습니다.', note, '쓰던 글과 이미 있는 글은 그대로 있습니다.', '하실 말씀이 있으면 desk@nuh-muh.com으로 보내 주십시오.'] });
+      return await see(id, '멈췄습니다.' + (sent ? '' : ' 그런데 편지가 가지 않았습니다. 메일로 직접 알려 주세요.'));
+    }
+    if (b.action === 'free') { need(await supabase.from('member_limits').delete().eq('member_id', idOf(b.member)).eq('kind', b.kind === 'write' ? 'write' : 'report')); return await list('풀었습니다.'); }
+
+    // ── 연습 ── 물음이 닫혀 있는 동안만. 운영자 자신의 이름으로만 만들고 지운다.
+    if (b.action === 'practice' && !isOpen()) {
+      const w = need(await supabase.from('works').select('id').order('id').limit(1))[0];
+      if (!w) return json({ say: '작품이 하나도 없어서 만들 수 없습니다.' });
+      const back = (d) => new Date(Date.now() - d * DAY).toISOString();
+      for (const [text, reason, days] of [['연습 물음 하나. 아직 가려지지 않았습니다.', 'offtopic', 0], ['연습 물음 둘. 먼저 봐야 합니다.', 'minor', 1], ['연습 물음 셋. 곧 저절로 되돌아갑니다.', 'person', 27], ['연습 물음 넷. 신고서를 기다리다 7일이 지났습니다.', 'copyright', 8]]) {
+        const hidden = days ? back(days) : null;
+        const q = need(await supabase.from('questions').insert({ member_id: me.memberId, work_id: w.id, body: text, created_at: back(days + 1), hidden_at: hidden }).select('id').single());
+        const c = need(await supabase.from('question_cases').insert({ question_id: q.id, member_id: me.memberId, reason, source: 'report', opened_at: back(days), hidden_at: hidden, told_at: hidden, alerted_at: now, warned_at: now }).select('id').single());
+        need(await supabase.from('question_reports').insert({ question_id: q.id, case_id: c.id, reporter_id: me.memberId, reason, created_at: back(days) }));
+      }
+      return await list('만들었습니다. 여기서 정하면 가는 편지도 모두 운영자의 메일로 옵니다.');
+    }
+    if (b.action === 'unpractice' && !isOpen()) {
+      need(await supabase.from('question_cases').delete().eq('member_id', me.memberId));
+      need(await supabase.from('questions').delete().eq('member_id', me.memberId));
+      need(await supabase.from('member_limits').delete().eq('member_id', me.memberId));
+      return await list('치웠습니다.');
+    }
+  } catch (e) { return json({ say: '무언가 어긋났습니다: ' + e.message }); }
+  return none();
+};
