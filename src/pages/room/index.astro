@@ -596,7 +596,7 @@ import '../../styles/room-writing.css';
     renderPile(data.door || []);
     renderStash(data.items || []);
 
-    // 담긴 것을 뺀다 — 노트와 가방 양쪽에서 지운다.
+    // 담긴 것을 버린다 — 노트와 가방 양쪽에서 지운다.
     async function unkeep(id) {
       const res = await fetch('/.netlify/functions/keep', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -635,16 +635,18 @@ import '../../styles/room-writing.css';
           a.textContent = k.title || '그 글로';
           foot.appendChild(a);
         }
+        // 말은 같은 가방의 내가 쓴 글과 똑같이 "버린다"다 — 같은 가방에서 없애는 일인데 말이 둘이면 다른 일로 보인다
+        //   [앨리 제안 → 운영자 승인, 01-02]. 되묻지는 않는다: 담은 문장은 그 글에서 다시 담을 수 있다.
         const out = document.createElement('button');
-        out.type = 'button'; out.className = 'kp-out'; out.textContent = '뺀다';
+        out.type = 'button'; out.className = 'kp-out'; out.textContent = '버린다';
         out.addEventListener('click', async () => {
-          out.textContent = '빼는 중';
+          out.textContent = '버리는 중';
           const r = await unkeep(k.id);
-          // ★빼면 지도의 점도 사라져야 한다(완료 확인 14) — 방을 다시 읽어 가방·액자·지도를 함께 새로 그린다.
+          // ★버리면 지도의 점도 사라져야 한다(완료 확인 14) — 방을 다시 읽어 가방·액자·지도를 함께 새로 그린다.
           if (r.status === 'ok') { box.remove(); document.dispatchEvent(new CustomEvent('nm:room-changed')); }
           else if (r.detail === 'in bundle') {
-            // 선반 칸에 든 담기는 못 뺀다 — 어느 글에 들어 있는지 말해 준다(「내 방 설계」 §5-B-1).
-            out.textContent = '뺀다'; why.textContent = writing.whereIs(r.bundles);
+            // 선반 칸에 든 담기는 못 버린다 — 어느 글에 들어 있는지 말해 준다(「내 방 설계」 §5-B-1).
+            out.textContent = '버린다'; why.textContent = writing.whereIs(r.bundles);
           }
           else out.textContent = '무언가 어긋났네';
         });
@@ -663,7 +665,7 @@ import '../../styles/room-writing.css';
     });
     frames.render(data.items || []);
     drawMap(document.getElementById('map'), data.map);
-    // 가방의 빼기는 이 자리 밖(가방 그리는 곳)에 있다 — 서로 이름을 안 불러도 되게 신호로 다시 읽기를 부른다.
+    // 가방의 버리기는 이 자리 밖(가방 그리는 곳)에 있다 — 서로 이름을 안 불러도 되게 신호로 다시 읽기를 부른다.
     document.addEventListener('nm:room-changed', () => { reload(); writing.refresh(); });
     async function reload() {
       const fresh = await callRoom({ action: 'get' });
