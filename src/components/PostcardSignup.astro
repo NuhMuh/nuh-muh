@@ -23,6 +23,12 @@
           <input type="email" id="postcard-email" required autocomplete="off" />
           <span class="pc-ph" id="postcard-ph" aria-hidden="true"><em>거미</em>가 찾아갈 <em>이메일</em>을 남기시오</span>
         </div>
+        <!-- 이메일을 처음 받는 자리라 여기서 알린다(캐서린). form 안에 두어야 입력칸 없는 엽서에서 함께 숨는다.
+             링크는 새 탭 — 같은 탭이면 적던 이메일이 사라진다. -->
+        <p class="pc-notice">
+          <span class="pc-notice-line"><span>새 글이 나오면 편지를 보내겠소.</span> <span>언제든 멈출 수 있소.</span></span>
+          <span class="pc-notice-line"><span>만 14세 이상만 남기시오.</span> <span><a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a></span></span>
+        </p>
         <button type="submit" class="postcard-submit" id="postcard-submit">놓는다</button>
       </form>
       <p class="postcard-already" id="postcard-already">이미 한 번 다녀가셨습니다.</p>
@@ -123,7 +129,8 @@
   }
 
   .postcard-close {
-    position: absolute; top: 1rem; right: 1.2rem;
+    /* 붉은 모서리 삼각형은 엽서가 커지면 함께 늘어난다 → 삼각형 안쪽으로 들이고, 그림(z-index 1)·본문(2)보다 위에 둔다. */
+    position: absolute; top: 1.7rem; right: 2.1rem; z-index: 3;
     background: none; border: none;
     font-family: 'EB Garamond', serif; font-size: 1.4rem;
     color: var(--ink-soft); cursor: pointer; line-height: 1;
@@ -222,6 +229,23 @@
   }
   .postcard-form input:focus { border-color: var(--mark); }
   .postcard-form input::placeholder { color: var(--ink-faint); font-style: italic; }
+  .pc-notice {
+    font-family: 'Noto Serif KR', serif;
+    font-size: 0.82rem; line-height: 1.75;
+    color: var(--ink-soft); text-align: center;
+    margin: 0.3rem 0 0.2rem; word-break: keep-all;
+  }
+  .pc-notice-line { display: block; }
+  .pc-notice-line > span { display: inline-block; }
+  .pc-notice a {
+    color: var(--ink); font-weight: 500;
+    text-decoration: underline; text-decoration-color: var(--rule-strong);
+    text-decoration-thickness: 1px; text-underline-offset: 4px;
+  }
+  /* 폰에서는 한 문장씩 한 줄. 화면이 아니라 엽서 안쪽(.pc-inner) 폭으로 가른다 (함정 §34) */
+  @container (max-width: 340px) {
+    .pc-notice-line > span { display: block; }
+  }
   .postcard-submit {
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.7rem; letter-spacing: 0.25em; text-transform: uppercase;

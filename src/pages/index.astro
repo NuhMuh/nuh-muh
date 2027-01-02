@@ -6,6 +6,7 @@ import WorkCard from '../components/WorkCard.astro';
 import SidePanel from '../components/SidePanel.astro';
 import PostcardSignup from '../components/PostcardSignup.astro';
 import JoinScroll from '../components/JoinScroll.astro';
+import SiteFoot from '../components/SiteFoot.astro';
 import { createClient } from '@supabase/supabase-js';
 
 const supabase = createClient(
@@ -103,6 +104,8 @@ const sets = weekNums.map(week => {
 
   <PostcardSignup />
 <JoinScroll />
+  <!-- 가입 두루마리보다 아래 — 두루마리가 펼쳐져도 페이지의 끝은 낙관이다 -->
+  <SiteFoot />
 </BaseLayout>
 
 <style>

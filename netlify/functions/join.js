@@ -12,12 +12,13 @@ export default async (req) => {
     });
   }
 
-  let email, password, nickname;
+  let email, password, nickname, age14;
   try {
     const body = await req.json();
     email = body.email;
     password = body.password;
     nickname = body.nickname;
+    age14 = body.age14;
   } catch (e) {
     return new Response(JSON.stringify({ error: 'Invalid request' }), {
       status: 400, headers: { 'Content-Type': 'application/json' },
@@ -45,6 +46,16 @@ export default async (req) => {
   // 형식: 영문소문자/숫자/한글/-/_ 만, 2~20자
   if (!/^[a-z0-9가-힣_-]{2,20}$/.test(nickname)) {
     return new Response(JSON.stringify({ status: 'bad_nickname' }), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    });
+  }
+  // 만 14세 이상 확인 — 화면만 막으면 이 함수를 직접 불러 지나갈 수 있으므로 여기서도 막는다.
+  // ★회원 표와 Auth를 읽기 전에 막는다. 칸을 비운 요청에는 "이 이름은 이미 있다" 같은 것도 답하지 않는다.
+  // ★true 하나만 받는다. 'false' 같은 글자도 참으로 치는 느슨한 검사는 쓰지 않는다.
+  // 새로 가입할 때만 지나는 자리다. 로그인과 확인 편지는 이 함수를 거치지 않아 이미 가입한 회원은 걸리지 않는다.
+  // 생년월일은 받지 않고, 표시했다는 것도 따로 저장하지 않는다.
+  if (age14 !== true) {
+    return new Response(JSON.stringify({ status: 'age_unchecked' }), {
       status: 200, headers: { 'Content-Type': 'application/json' },
     });
   }
