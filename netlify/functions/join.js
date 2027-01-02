@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { TERMS, inForce } from './_docs.mjs';
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -12,13 +13,14 @@ export default async (req) => {
     });
   }
 
-  let email, password, nickname, age14;
+  let email, password, nickname, age14, agreed;
   try {
     const body = await req.json();
     email = body.email;
     password = body.password;
     nickname = body.nickname;
     age14 = body.age14;
+    agreed = body.terms;
   } catch (e) {
     return new Response(JSON.stringify({ error: 'Invalid request' }), {
       status: 400, headers: { 'Content-Type': 'application/json' },
@@ -56,6 +58,16 @@ export default async (req) => {
   // 생년월일은 받지 않고, 표시했다는 것도 따로 저장하지 않는다.
   if (age14 !== true) {
     return new Response(JSON.stringify({ status: 'age_unchecked' }), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    });
+  }
+  // 이용약관 동의 — 나이와 같은 까닭으로 표를 읽기 전에 여기서도 막는다.
+  // ★시행일 전에는 묻지도 적지도 않는다. 그때의 처리방침은 동의 기록을 받는다고 밝히지 않았다.
+  //   그 사이 가입한 사람은 전에 가입한 회원과 같이, 물음을 처음 던지기 전에 동의를 받는다.
+  // ★지금 판과 똑같은 것만 받는다. 지금 판을 함께 돌려주어 오래 열어 둔 화면이 칸을 꺼낼 수 있게 한다.
+  const terms = inForce(TERMS);
+  if (terms && agreed !== terms) {
+    return new Response(JSON.stringify({ status: 'terms_unchecked', version: terms }), {
       status: 200, headers: { 'Content-Type': 'application/json' },
     });
   }
@@ -119,6 +131,21 @@ export default async (req) => {
       });
     }
   } catch (e) { /* 조회 실패는 아래 생성 단계의 이중 방어에 맡긴다 */ }
+
+  // 약관 동의를 적는다. ★계정을 만들기 전에 적는다 — 뒤에 두면 적다가 실패했을 때 동의 기록 없는 계정이 남고,
+  //   그 사람은 account_exists에 걸려 다시 해 볼 수도 없다. 먼저 적으면 실패해도 그대로 다시 누르면 된다.
+  // 같은 판에 다시 동의하면 시각을 새로 적는다. 앞의 것은 끝나지 않은 가입의 것이다.
+  if (terms) {
+    const { error: agreeError } = await supabase.from('member_agreements').upsert(
+      { member_id: member.id, doc: 'terms', version: terms, agreed_at: new Date().toISOString() },
+      { onConflict: 'member_id,doc,version' },
+    );
+    if (agreeError) {
+      return new Response(JSON.stringify({ status: 'error', detail: agreeError.message }), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      });
+    }
+  }
 
   // 2. Auth 계정 생성 (email_confirm:false 필수 — 안 적으면 자동 확인 처리됨)
   const { data: authData, error: authError } = await supabase.auth.admin.createUser({

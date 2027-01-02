@@ -1,99 +1,17 @@
 ---
-// 개인정보 처리방침 — 로그인 없이 누구나 여는 한 페이지 (개인정보 보호법 제30조).
-//
-// ★글은 여기 적지 않고 src/policy/의 md 파일에 둔다. 캐서린이 쓴 글을 손으로 태그에 옮기면
-//   옮기다 빠지거나 바뀐 것을 아무도 모른다. md로 두면 원본과 글자 단위로 견줄 수 있다.
-// ★글을 고칠 때는 이 파일을 덮어쓰지 않는다. 새 시행일로 md를 하나 더 만들고 아래 불러오는 줄을 바꾼다.
-//   10번에 "지난 글도 볼 수 있게 남겨 둡니다"라고 약속했기 때문이다.
-// 빌드 때 굽는다(prerender 기본값). DB를 읽지 않으므로 Supabase가 멈춰도 이 페이지는 열린다.
-import BaseLayout from '../../layouts/BaseLayout.astro';
-import * as policy from '../../policy/privacy-2027-01-02.md';
+// 개인정보 처리방침 — 지금 시행 중인 판 (개인정보 보호법 제30조).
+// ★요청마다 그린다. 빌드 때 구우면 시행일이 되어도 누가 다시 배포하기 전에는 옛 글이 남는다.
+//   DB는 읽지 않으므로 Supabase가 멈춰도 이 페이지는 열린다.
+// 10번에서 "바뀌기 전에 이 자리에서 알린다"고 약속했다 → 다음 판이 있으면 맨 위에 한 줄로 알린다. 문구는 캐서린(01-02). 시행일이 되면 저절로 없어진다.
+export const prerender = false;
+import PolicyPage from '../../components/PolicyPage.astro';
+import { PRIVACY, dayFor, inForce, coming, spoken } from '../../../netlify/functions/_docs.mjs';
 
-// 폰에서 표를 쌓으면 표의 머리줄이 사라진다 → 칸마다 제 이름(data-th)을 달아 왼쪽에 보인다.
-// 쌓느라 display를 바꾸면 화면 읽기 도구가 표로 못 읽을 수 있어 역할(role)도 적는다.
-function dressTable(table: string) {
-  const names = [...table.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) => m[1]);
-  const [head, body] = table.split('<tbody>');
-  if (!names.length || !body) throw new Error('처리방침의 표 모양이 예상과 다르다');
-  const rows = body.replace(/<tr>([\s\S]*?)<\/tr>/g, (_, row) => {
-    const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1]);
-    // 칸 수가 어긋난 채 구워지면 이름이 엉뚱한 칸에 붙는다 — 조용히 틀리느니 빌드를 멈춘다
-    if (cells.length !== names.length) throw new Error('처리방침 표의 칸 수가 맞지 않는다: ' + cells[0]);
-    return '<tr role="row">' + cells.map((c, i) => i === 0
-      ? `<th scope="row" role="rowheader">${c}</th>`
-      : `<td role="cell" data-th="${names[i]}"><span>${c}</span></td>`).join('') + '</tr>';
-  });
-  return head
-    .replace('<table>', `<table role="table" class="c${names.length}">`)
-    .replace('<thead>', '<thead role="rowgroup">')
-    .replace('<tr>', '<tr role="row">')
-    .replace(/<th(?=[ >])/g, '<th scope="col" role="columnheader"')
-    + '<tbody role="rowgroup">' + rows;
-}
-
-const html = (await policy.compiledContent())
-  // md가 주소처럼 생긴 글자를 저절로 링크로 바꾼다. 우리 문의 주소만 남기고 풀어 준다(그림대로) —
-  // 기관 셋 가운데 www가 붙은 하나만 링크가 되는 것도 함께 막는다.
-  .replace(/<a href="(?!mailto:desk@nuh-muh\.com")[^"]*">([\s\S]*?)<\/a>/g, '$1')
-  .replace(/<table>[\s\S]*?<\/table>/g, dressTable);
+const docs: Record<string, any> = import.meta.glob('../../policy/privacy-*.md', { eager: true });
+const day = dayFor(Astro.url);
+const now = inForce(PRIVACY, day) || PRIVACY[0];
+const next = coming(PRIVACY, day);
 ---
-<BaseLayout title="개인정보 처리방침 — Nuh-Muh">
-  <main class="policy">
-    <a href="/" class="policy-back">← 너머</a>
-    <div class="policy-body" set:html={html}></div>
-  </main>
-</BaseLayout>
-
-<style>
-  /* 글 페이지([slug].astro)의 모양에 표만 새로 입혔다 (앨리 그림 6·7 → 운영자 "둘 다 그림대로", 12-29).
-     크기와 여백은 근사치다. md에서 나온 태그에는 스코프 표식이 안 붙는다 → :global() (함정 §23) */
-  .policy { max-width: 680px; margin: 0 auto; padding: 3rem 1.2rem 6rem; position: relative; }
-  .policy-back { font-family: 'JetBrains Mono', monospace; font-size: 0.7rem; letter-spacing: 0.15em; color: var(--ink-soft); text-decoration: none; display: inline-block; margin-bottom: 2.4rem; }
-  .policy-back:hover { color: var(--mark); }
-
-  .policy-body { font-family: 'Noto Serif KR', serif; font-size: 1rem; line-height: 1.85; color: var(--ink); word-break: keep-all; overflow-wrap: anywhere; }
-  .policy-body :global(h1) { font-size: 2.3rem; font-weight: 600; line-height: 1.3; margin-bottom: 2.2rem; }
-  /* 제목 아래 붉은 줄표 하나 — 엽서와 같은 폭 */
-  .policy-body :global(h1)::after { content: ''; display: block; width: 3.2rem; margin-top: 1.6rem; border-top: 1.5px solid var(--mark); }
-  .policy-body :global(h2) { font-size: 1.3rem; font-weight: 600; margin: 3rem 0 1rem; }
-  /* 글 페이지는 문단 여백이 0이고 빈 문단으로 띄우지만, 이 글에는 빈 문단이 없다 */
-  .policy-body :global(p) { margin: 0 0 1.1rem; }
-  .policy-body :global(ul) { margin: 0 0 1.2rem; padding-left: 1.2rem; }
-  .policy-body :global(li) { margin-bottom: 0.5rem; }
-  .policy-body :global(strong) { font-weight: 600; }
-  .policy-body :global(a) { color: var(--ink); text-decoration-color: var(--rule-strong); text-underline-offset: 3px; white-space: nowrap; }
-
-  .policy-body :global(table) { width: 100%; border-collapse: collapse; margin: 0 0 1.4rem; font-size: 0.88rem; line-height: 1.7; border-top: 1px solid var(--ink); }
-  .policy-body :global(th), .policy-body :global(td) { text-align: left; vertical-align: top; padding: 0.8rem 0.9rem 0.8rem 0; border-bottom: 1px solid var(--rule); }
-  .policy-body :global(thead th) { font-weight: 400; font-size: 0.8rem; color: var(--ink-soft); padding: 0.5rem 0.9rem 0.5rem 0; }
-  .policy-body :global(tbody th) { font-weight: 600; }
-  /* 칸 폭은 표가 표로 서 있을 때만 준다 — 쌓은 표에 걸리면 묶음 제목이 좁은 칸에 갇혀 세 줄로 꺾인다 */
-  @media (min-width: 701px) {
-    .policy-body :global(.c2 th) { width: 36%; }
-    .policy-body :global(.c4 th:first-child) { width: 22%; }
-    .policy-body :global(.c4 td:nth-of-type(1)) { width: 28%; }
-    .policy-body :global(.c4 td:nth-of-type(2)) { width: 26%; }
-  }
-
-  /* ── 쌓은 표: 한 줄이 한 묶음이 되고, 칸 이름이 왼쪽에 붙는다 ──
-     다섯 칸 표는 본문 폭 680px에서도 메일 주소가 끊겨 넓은 화면에서도 쌓는다. 나머지는 폰에서만.
-     ★아래 두 벌은 같은 규칙이다(CSS로는 "늘"과 "폰에서만"을 한 번에 적을 수 없다). 고칠 때 함께 고친다. */
-  .policy-body :global(.c5 thead) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .policy-body :global(:is(.c5, .c5 tbody, .c5 tr, .c5 tbody th)) { display: block; width: auto; }
-  .policy-body :global(.c5 tbody tr) { padding: 1rem 0; border-bottom: 1px solid var(--rule-strong); }
-  .policy-body :global(.c5 tbody th) { border: none; padding: 0; font-size: 1rem; margin-bottom: 0.35rem; }
-  .policy-body :global(.c5 td) { display: flex; gap: 0.8rem; width: auto; border: none; padding: 0; font-size: 0.92rem; margin-top: 0.3rem; }
-  .policy-body :global(.c5 td)::before { content: attr(data-th); flex: 0 0 5.6em; color: var(--ink-soft); font-size: 0.82rem; line-height: 1.9; }
-
-  @media (max-width: 700px) {
-    .policy-body :global(h1) { font-size: 1.75rem; }
-    .policy-body :global(table thead) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    .policy-body :global(:is(table, table tbody, table tr, table tbody th)) { display: block; width: auto; }
-    .policy-body :global(table tbody tr) { padding: 1rem 0; border-bottom: 1px solid var(--rule-strong); }
-    .policy-body :global(table tbody th) { border: none; padding: 0; font-size: 1rem; margin-bottom: 0.35rem; }
-    .policy-body :global(table tbody td) { display: flex; gap: 0.8rem; width: auto; border: none; padding: 0; font-size: 0.92rem; margin-top: 0.3rem; }
-    .policy-body :global(table tbody td)::before { content: attr(data-th); flex: 0 0 5.6em; color: var(--ink-soft); font-size: 0.82rem; line-height: 1.9; }
-    /* 두 칸 표는 굵은 제목 아래 답 하나뿐이라 칸 이름을 붙이지 않는다 */
-    .policy-body :global(table.c2 tbody td)::before { display: none; }
-  }
-</style>
+<PolicyPage title="개인정보 처리방침" doc={docs[`../../policy/privacy-${now}.md`]} version={now}>
+  {next && <Fragment>{spoken(next)}부터 글이 바뀝니다. <a href={`/privacy/${next}`}>바뀔 글 보기</a></Fragment>}
+</PolicyPage>

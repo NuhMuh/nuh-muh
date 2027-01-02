@@ -1,0 +1,12 @@
+---
+// 이용약관. 시행일보다 먼저 올려 두고, 그날까지는 맨 위에 알린다(문구는 캐서린, 01-02). 그날이 되면 저절로 없어진다.
+// ★그래서 요청마다 그린다. DB는 읽지 않는다.
+// 아직 판이 하나뿐이다. 고치는 날에는 14번의 약속(미리 알림, 지난 약관)대로 privacy/의 두 페이지처럼 만든다.
+export const prerender = false;
+import PolicyPage from '../../components/PolicyPage.astro';
+import { TERMS, dayFor, inForce, spoken } from '../../../netlify/functions/_docs.mjs';
+import * as doc from '../../policy/terms-2027-01-11.md';
+---
+<PolicyPage title="이용약관" doc={doc} version={TERMS[0]}>
+  {!inForce(TERMS, dayFor(Astro.url)) && <Fragment>이 약관은 {spoken(TERMS[0])}부터 씁니다. 물음은 그날이나 그 뒤에 엽니다.</Fragment>}
+</PolicyPage>

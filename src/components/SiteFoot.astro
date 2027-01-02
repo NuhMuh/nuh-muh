@@ -1,16 +1,22 @@
 ---
 // 첫 화면과 글 페이지 맨 아래 — 낙관(엠블럼) 아래 개인정보 처리방침 링크. 앨리 후보 "다" → 운영자가 고름(12-29, "우선").
 // 처리방침은 첫 화면에서 늘 찾을 수 있어야 한다(법 제30조 제2항). 그래서 로그인 여부로 숨기지 않는다.
+// 이용약관과 신고와 문의를 양옆에 더했다 (캐서린, 01-02). 신고와 문의는 회원이 아닌 사람도 찾을 수 있어야 한다.
 // 엠블럼은 누르는 것이 아니다. 링크는 글자에만 건다 — 물음표 말고 다른 입구로 보이지 않게.
 ---
 <footer class="site-foot">
   <img class="foot-seal" src="/images/emblem.png" width="56" alt="" />
-  <a class="foot-link" href="/privacy"><span>개인정보 처리방침</span></a>
+  <nav class="foot-links" aria-label="약속과 문의">
+    <a class="foot-link" href="/terms"><span>이용약관</span></a>
+    <a class="foot-link" href="/privacy"><span>개인정보 처리방침</span></a>
+    <a class="foot-link" href="/report"><span>신고와 문의</span></a>
+  </nav>
 </footer>
 
 <style>
   .site-foot { display: flex; flex-direction: column; align-items: center; gap: 0.1rem; padding: 1rem 1.2rem 3rem; position: relative; z-index: 1; }
   .foot-seal { display: block; width: 56px; height: auto; }   /* 56px은 메일 낙관과 같은 확정치 */
+  .foot-links { display: flex; flex-wrap: wrap; justify-content: center; }
   /* 글자는 작아도 손가락으로 누를 높이는 44px을 준다. 밑줄은 글자(span)에만 긋는다. */
   .foot-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.6rem; font-family: 'Noto Serif KR', serif; font-size: 0.86rem; font-weight: 500; color: var(--ink); text-decoration: none; }
   .foot-link span { border-bottom: 1px solid var(--rule-strong); padding-bottom: 2px; line-height: 1.4; transition: border-color 0.3s; }

@@ -1,0 +1,17 @@
+---
+// 개인정보 처리방침의 판 하나 — 지난 글과 앞으로 쓸 글. 10번의 "지난 글도 볼 수 있게 남겨 둡니다"를 지키는 자리다.
+// 어느 글인지 맨 위에 적는다. 안 적으면 이 주소로 바로 온 사람이 지금 글로 읽는다.
+// ★다음 판을 만들 때 아래의 "고친 까닭"(캐서린, 01-02)도 그때의 까닭으로 바꾼다.
+export const prerender = false;
+import PolicyPage from '../../components/PolicyPage.astro';
+import { PRIVACY, dayFor, inForce, spoken } from '../../../netlify/functions/_docs.mjs';
+
+const version = Astro.params.version || '';
+if (!PRIVACY.includes(version)) return new Response('Not Found', { status: 404 });
+const docs: Record<string, any> = import.meta.glob('../../policy/privacy-*.md', { eager: true });
+const now = inForce(PRIVACY, dayFor(Astro.url)) || PRIVACY[0];
+---
+<PolicyPage title="개인정보 처리방침" doc={docs[`../../policy/privacy-${version}.md`]} version={version}>
+  {version > now && <Fragment>이 글은 {spoken(version)}부터 씁니다. 그때까지는 <a href="/privacy">지금의 처리방침</a>을 따릅니다. 물음을 열면서 받는 것과 보이는 곳이 늘어 고쳤습니다.</Fragment>}
+  {version < now && <Fragment>지난 글입니다. <a href="/privacy">지금 글 보기</a></Fragment>}
+</PolicyPage>
