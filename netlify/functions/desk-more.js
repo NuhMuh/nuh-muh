@@ -9,7 +9,7 @@ import { createClient } from '@supabase/supabase-js';
 import { getRolesByToken, hasRole } from './_roles.mjs';
 import { REASONS } from './_asking.mjs';
 import { isOpen, marked, bare, MARK, OLD_PRACTICE, addRehearser, clearPractice } from './_gate.mjs';
-import { sendDue, post, esc, day } from './_notices.mjs';
+import { sendDue, sendSamples, stopLetter, post, esc, day } from './_notices.mjs';
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY);
 const DAY = 86400000;
@@ -97,7 +97,8 @@ async function list(say) {
   const others = isOpen() ? [] : need(await supabase.from('member_agreements').select('members(nickname)').eq('doc', addRehearser.doc));
   if (!isOpen()) h += '<div class="m-card"><h3>연습</h3><p class="m-s">물음은 아직 닫혀 있습니다. 미리보기 주소에서는 작품 페이지와 글 끝에서 물음을 던져 볼 수 있습니다. 연습한 물음은 진짜 사이트에 보이지 않습니다.</p>'
     + btn('연습 물음 넷을 만든다', { action: 'practice' }) + btn('연습을 모두 치운다', { action: 'unpractice' }) + '</div>'
-    + '<div class="m-card" data-box><h3>연습할 계정</h3><p class="m-s">내 물음은 내가 신고할 수 없어서, 신고를 해 보려면 내 계정이 하나 더 있어야 합니다. 지금은 운영자' + others.map((o) => ', ' + esc(o.members.nickname)).join('') + '만 연습할 수 있습니다.</p><label>더할 계정의 닉네임<input name="nick" maxlength="40" autocomplete="off" autocapitalize="off"></label>' + btn('더한다', { action: 'rehearser' }) + '</div>';
+    + '<div class="m-card" data-box><h3>연습할 계정</h3><p class="m-s">내 물음은 내가 신고할 수 없어서, 신고를 해 보려면 내 계정이 하나 더 있어야 합니다. 지금은 운영자' + others.map((o) => ', ' + esc(o.members.nickname)).join('') + '만 연습할 수 있습니다.</p><label>더할 계정의 닉네임<input name="nick" maxlength="40" autocomplete="off" autocapitalize="off"></label>' + btn('더한다', { action: 'rehearser' }) + '</div>'
+    + '<div class="m-card"><h3>편지 견본</h3><p class="m-s">물음 때문에 회원에게 가게 될 편지를 종류마다 한 통씩 운영자의 메일로만 보냅니다. 회원에게는 가지 않습니다.</p>' + btn('편지 견본을 내 메일로 보낸다', { action: 'samples' }) + '</div>';
   return json({ html: page('신고함', h), open: true, say });
 }
 
@@ -219,7 +220,7 @@ export default async (req) => {
       need(await supabase.from('member_limits').upsert({ member_id: member, kind: write ? 'write' : 'report', since: now, until, note: write ? note : null }));
       if (!write) return await see(id, '이 회원의 신고는 이제 보고 나서 가립니다.');
       const m = need(await supabase.from('members').select('email').eq('id', member).single());
-      const sent = await post(supabase, { to: m.email, subject: '새 글과 물음을 잠시 멈췄습니다', lines: [(until ? day(until) + '까지' : '다시 알려 드릴 때까지') + ' 새 글과 물음을 올리실 수 없습니다.', note, '쓰던 글과 이미 있는 글은 그대로 있습니다.', '하실 말씀이 있으면 desk@nuh-muh.com으로 보내 주십시오.'] });
+      const sent = await post(supabase, { to: m.email, ...stopLetter(until, note) });
       return await see(id, '멈췄습니다.' + (sent ? '' : ' 그런데 편지가 가지 않았습니다. 메일로 직접 알려 주세요.'));
     }
     if (b.action === 'free') { need(await supabase.from('member_limits').delete().eq('member_id', idOf(b.member)).eq('kind', b.kind === 'write' ? 'write' : 'report')); return await list('풀었습니다.'); }
@@ -240,6 +241,10 @@ export default async (req) => {
     if (b.action === 'unpractice' && !isOpen()) {
       await clearPractice(supabase, { operator: me.memberId });
       return await list('치웠습니다. 안내와 약관 동의도 처음부터 다시 나옵니다.');
+    }
+    if (b.action === 'samples' && !isOpen()) {
+      const { sent, all } = await sendSamples(supabase);
+      return json({ say: sent === all ? '견본 ' + all + '통을 보냈습니다. 메일함을 보세요.' : '견본 ' + all + '통 가운데 ' + sent + '통만 갔습니다. 제이크에게 알려 주세요.' });
     }
     if (b.action === 'rehearser' && !isOpen()) {
       const m = need(await supabase.from('members').select('id').eq('nickname', String(b.nick || '').trim()).eq('status', 'keyholder').maybeSingle());

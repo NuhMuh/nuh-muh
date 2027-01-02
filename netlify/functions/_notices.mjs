@@ -77,6 +77,26 @@ function resultLetter(r) {
     : c.ruling === 'kept' ? '살펴보니 어긋난 것이 없어 그대로 두기로 했습니다.' : '살펴보고 가렸습니다.';
   return { subject: '신고하신 물음을 살펴보았습니다', lines: ['알려 주셔서 고맙습니다.', where + '을 신고하셨습니다.', what, '누가 신고했는지는 쓴 분께 말하지 않습니다.'] };
 }
+// 운영자가 멈춘 회원에게.
+export function stopLetter(until, note) {
+  return { subject: '새 글과 물음을 잠시 멈췄습니다', lines: [(until ? day(until) + '까지' : '다시 알려 드릴 때까지') + ' 새 글과 물음을 올리실 수 없습니다.', note,
+    '쓰던 글과 이미 있는 글은 그대로 있습니다.', SAY] };
+}
+
+// 편지 견본. 물음을 열기 전에 문구와 모양과 도착을 운영자가 자기 메일함에서 한 번에 본다.
+// ★위의 편지를 그대로 불러 쓴다. 따로 적으면 견본은 맞는데 진짜 편지가 틀릴 수 있다.
+// ★받는 곳은 부르는 쪽에서 정하지 못한다. 견본이 회원에게 가면 안 된다.
+export async function sendSamples(supabase) {
+  const now = new Date().toISOString(), questions = { works: { title: '작품 이름' } }, note = '(이 자리에 운영자가 적은 까닭이 들어갑니다.)';
+  const c = (x) => ({ questions, hidden_at: now, ruling_note: note, ...x });
+  const all = [hiddenLetter(c({ reason: 'person' })), againstLetter(c({ reason: 'offtopic' })), againstLetter(c({ reason: 'copyright' })), againstLetter(c({ reason: 'illegal', ended_how: 'erased' })),
+    backLetter(c({ ended_how: 'restored' })), resultLetter({ questions, question_cases: { ruling: 'against' } }), stopLetter(new Date(Date.now() + 7 * DAY), note)];
+  let sent = 0;
+  for (const [i, l] of all.entries()) {
+    if (await post(supabase, { to: process.env.ADMIN_EMAIL, subject: '[견본 ' + (i + 1) + '/' + all.length + '] ' + l.subject, lines: ['견본입니다. 회원에게는 가지 않았습니다. 아래부터가 회원이 받을 편지입니다.', ...l.lines] })) sent++;
+  }
+  return { sent, all: all.length };
+}
 
 const WHERE = 'questions(works!questions_work_id_fkey(title), articles!questions_article_id_fkey(title, works(title)))';
 const MEMBER = 'members!question_cases_member_id_fkey(email)';
