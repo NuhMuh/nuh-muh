@@ -2,6 +2,8 @@
 import CardFan from './CardFan.astro';
 import DiscordCrack from './DiscordCrack.astro';
 import GothicDoor from './GothicDoor.astro';
+// 물음표는 언제나 물음표만 나온다 [운영자 결정, 01-01]. 예전엔 여기 스크립트가 25% 확률로 ✦☽ 같은 기호로 바꿨다.
+// 누르면 엽서가 뜨는 것은 PostcardSignup이 id(question-trigger)로 붙인다 — 단일 입구라 id를 바꾸지 않는다.
 ---
 <aside class="side-panel">
   <div class="sp-item sp-question">
@@ -36,10 +38,19 @@ import GothicDoor from './GothicDoor.astro';
     transition: color 0.4s, transform 0.4s, text-shadow 0.4s;
     padding: 0;
   }
-  .question-trigger:hover {
+  /* 올림 동작은 마우스가 있는 기기에서만 :hover로, 폰에서는 .touched로 낸다(아래 스크립트).
+     :hover를 감싼 까닭: 폰은 누르면 :hover가 붙은 채 남아서, 다시 눌러도 접히지 않는다. */
+  .question-trigger.touched {
     color: var(--mark);
     transform: scale(1.15);
     text-shadow: 0 0 16px rgba(139, 58, 46, 0.5);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .question-trigger:hover {
+      color: var(--mark);
+      transform: scale(1.15);
+      text-shadow: 0 0 16px rgba(139, 58, 46, 0.5);
+    }
   }
   .signup-box {
     display: none;
@@ -59,17 +70,29 @@ import GothicDoor from './GothicDoor.astro';
 </style>
 
 <script>
-  // 물음표 이스터에그: 가끔 신비한 기호로 바뀜 (페이지 로드마다 랜덤)
-  function initQuestionGlyph() {
-    const trigger = document.getElementById('question-trigger');
-    if (!trigger) return;
-    const GLYPHS = ['✦', '✧', '☽', '⚸', '⚹', '✶'];
-    const CHANCE = 0.25; // 25% 확률로 다른 기호
-    trigger.textContent = (Math.random() < CHANCE)
-      ? GLYPHS[Math.floor(Math.random() * GLYPHS.length)]
-      : '?';
+  // 폰에서 터치하면 마우스를 올렸을 때의 동작이 나온다 [운영자 요청, 01-01].
+  // 손가락이 닿는 순간(pointerdown)에 시작한다 — 떼는 순간(click)보다 일러서, 넘어가는 동안 동작이 보인다.
+  // ★클릭은 막지도 늦추지도 않는다. 물음표(단일 입구)와 문은 전처럼 한 번에 넘어간다.
+  const ITEMS = '#question-trigger, #card-fan, #discord-crack, #gothic-gate';
+  // 갈 곳이 없는 둘은 다시 누르면 접힌다. 물음표·문은 빼 둔다 — 두 번 두드리면 넘어가는 도중에 닫힌다.
+  const FOLDS = '#card-fan, #discord-crack';
+
+  function clearTouched(except) {
+    document.querySelectorAll('.side-panel .touched').forEach((el) => {
+      if (el !== except) el.classList.remove('touched');
+    });
   }
-  if (document.readyState !== 'loading') initQuestionGlyph();
-  else document.addEventListener('DOMContentLoaded', initQuestionGlyph);
-  document.addEventListener('astro:page-load', initQuestionGlyph);
+
+  document.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return;   // 마우스는 CSS의 :hover가 맡는다
+    const el = e.target instanceof Element ? e.target.closest(ITEMS) : null;
+    clearTouched(el);   // 다른 곳을 누르면 접힌다 — 마우스가 떠난 것과 같다
+    if (!el) return;
+    if (el.matches(FOLDS)) el.classList.toggle('touched');
+    else el.classList.add('touched');
+  });
+  // 누른 게 아니라 화면을 밀기 시작한 것이면 되돌린다
+  document.addEventListener('pointercancel', () => clearTouched());
+  // 방에서 뒤로 가기로 돌아오면 브라우저가 떠날 때의 화면을 그대로 되살려, 문이 열린 채 남는다
+  window.addEventListener('pageshow', () => clearTouched());
 </script>

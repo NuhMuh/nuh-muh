@@ -1,8 +1,12 @@
 ---
-// 첫 화면 오른쪽 사이드 패널(SidePanel) 안에 놓인다. 호버하면 16장이 원형으로 펼쳐짐. 클릭 → 전체 글(/works).
+// 첫 화면 오른쪽 사이드 패널(SidePanel) 안에 놓인다. 호버하면 16장이 원형으로 펼쳐짐.
+// 눌러도 아무 데로도 안 간다 [운영자 결정, 01-01: "카드팬 눌렀을 때 반응 없도록 바꾸자"].
+// 폰에서는 터치하면 펼쳐지기만 한다 [운영자, 같은 날: "마우스 올릴 때 나오는 동작들은 핸드폰에서도 가능하게"].
+// 가던 곳(/works)이 아직 빈 페이지라서다. 전체 글 페이지를 지으면 아래 <a>에 href="/works"만 되살린다.
+// 태그를 <a>로 둔 까닭: 균열(DiscordCrack)과 같은 결로, 되살릴 때 한 군데만 고치면 되게.
 const cards = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15];
 ---
-<a href="/works" class="card-fan" id="card-fan" aria-label="전체 글">
+<a class="card-fan" id="card-fan" aria-label="전체 글">
   <div class="fan-stack">
     {cards.map((i) => (
       <div class="fan-card" style={`--i:${i}`}></div>
@@ -18,6 +22,8 @@ const cards = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15];
     width: 64px; height: 64px;
     display: flex; align-items: center; justify-content: center;
     text-decoration: none;
+    touch-action: manipulation;   /* 폰에서 잇달아 두드릴 때 화면이 확대되지 않게 */
+    user-select: none; -webkit-user-select: none;   /* 길게 누를 때 안 보이는 "전체 글" 글자가 선택되지 않게 */
   }
   .fan-stack {
     position: relative;
@@ -38,10 +44,18 @@ const cards = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15];
     content: ''; position: absolute; inset: 4px;
     border: 1px solid var(--rule); border-radius: 3px;
   }
-  /* 호버: 원형으로 펼쳐짐 (16장, 22.5도씩) */
-  .card-fan:hover .fan-card {
+  /* 원형으로 펼쳐짐 (16장, 22.5도씩). 폰은 .touched — SidePanel의 스크립트가 붙인다.
+     "전체 글" 글자는 갈 곳이 아직 없어 폰에서는 띄우지 않는다 [마틴 제안, 01-01]. */
+  .card-fan.touched .fan-card {
     transform: rotate(calc(var(--i) * 22.5deg)) translateY(-46px);
     box-shadow: 0 6px 16px rgba(28,35,64,0.2);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .card-fan:hover .fan-card {
+      transform: rotate(calc(var(--i) * 22.5deg)) translateY(-46px);
+      box-shadow: 0 6px 16px rgba(28,35,64,0.2);
+    }
+    .card-fan:hover .fan-hint { opacity: 1; }
   }
   .fan-hint {
     position: absolute; left: 50%; bottom: -1.8rem;
@@ -51,7 +65,6 @@ const cards = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15];
     color: var(--ink-faint); white-space: nowrap;
     opacity: 0; transition: opacity 0.4s;
   }
-  .card-fan:hover .fan-hint { opacity: 1; }
   /* 좁은 화면에서도 숨기지 않는다 — "좁은 화면은 넓은 화면을 줄인 것이지, 덜어낸 다른 화면이 아니다"
      [운영자 결정, 09-26]. 예전의 900px 이하 숨김은 이 부품이 화면 왼쪽에 붙박이였던 때(06-02)의 것이다. */
 </style>
