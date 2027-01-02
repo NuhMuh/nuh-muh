@@ -17,6 +17,7 @@ const T = {
   lowered: '가방으로 돌아갔네.', discarded: '버렸네.',
   stale: '다른 곳에서 먼저 바뀌었네. 바뀐 대로 가져왔지.',
   failed: '무언가 어긋났네.', lost: '거미가 길을 잃었군.',   // 공통 오류 세트
+  paused: '지금은 새 글을 올릴 수 없네. 까닭은 편지로 보냈네.',   // 운영자가 잠시 멈춘 회원에게만 [제이크 임시]
   inBundle: (names) => names + '에 들어 있네. 그 글에서 먼저 빼게.',
   where: (name, shelf) => (shelf ? '선반' : '가방') + '의 「' + name + '」',
 };
@@ -76,7 +77,7 @@ export function mountWriting({ call, primeToken, isRolling, fit, draw, root, she
     if (r && (r.status === 'ok' || r.status === 'stale')) await refresh(action === 'raise' ? p.id : undefined);
     busy = false;
     const ok = !!r && r.status === 'ok';
-    if (!ok) tell(!r ? T.lost : r.status === 'stale' ? T.stale : T.failed); else if (done) tell(done);
+    if (!ok) tell(!r ? T.lost : r.status === 'stale' ? T.stale : r.status === 'paused' ? T.paused : T.failed); else if (done) tell(done);
     return ok;
   }
 

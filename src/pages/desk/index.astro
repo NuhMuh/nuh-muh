@@ -7,6 +7,8 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
     <h1 class="desk-title">발행소</h1>
     <p class="desk-note" id="desk-note">불러오는 중...</p>
 
+    <div id="desk-more"></div>
+
     <div class="desk-form" id="desk-form" style="display:none;">
       <div class="f-editbar">
         <label class="f-label">기존 글 수정 <span class="f-hint">발행된 글을 불러와 고칩니다</span></label>
@@ -636,6 +638,42 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
     }
   }
 
+  // 운영자에게만 더 보이는 자리. 무엇이 들어가는지는 여기 적지 않는다.
+  // ★이 페이지의 글과 코드는 누구나 열어 볼 수 있다. 그래서 글자도 모양도 서버가 운영자임을 확인한 뒤에만 보내고,
+  //   이 코드는 받은 것을 놓고 눌린 버튼을 돌려보내기만 한다.
+  async function more(ask) {
+    const box = document.getElementById('desk-more');
+    const form = document.getElementById('desk-form');
+    const say = (t) => { const s = box.querySelector('[data-say]'); if (s) { s.textContent = t; s.scrollIntoView({ block: 'nearest' }); } };
+    let d = null;
+    try {
+      const res = await fetch('/.netlify/functions/desk-more', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...ask, token: await getFreshToken() }),
+      });
+      if (!res.ok) return;
+      d = await res.json();
+    } catch (e) { say('연결이 끊겼습니다. 다시 눌러 주세요.'); return; }
+    if (d.html != null) {
+      box.innerHTML = d.html;
+      // 쓰던 글은 지우지 않고 감추기만 한다. 닫으면 그대로 있다.
+      if (form) form.style.display = d.open ? 'none' : 'flex';
+      if (ask.action !== 'door' || ask.close) window.scrollTo({ top: 0 });
+    }
+    if (d.say) say(d.say);
+  }
+  document.getElementById('desk-more').addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-ask]');
+    if (!btn || btn.disabled) return;
+    const ask = JSON.parse(btn.dataset.ask);
+    const near = btn.closest('[data-box]');
+    if (near) near.querySelectorAll('[name]').forEach((f) => { ask[f.name] = f.type === 'checkbox' ? f.checked : f.value; });
+    btn.disabled = true;   // 두 번 누르면 두 번 적힌다
+    await more(ask);
+    btn.disabled = false;
+  });
+
   let deskEditor = null;  // 리치 에디터 핸들 (getBody/setBody)
 
   async function initDesk() {
@@ -669,6 +707,8 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 
     if (note) note.textContent = '글을 씁니다.';
     if (form) form.style.display = 'flex';
+
+    more({ action: 'door' });
 
     // 주제 카드 모드 전환
     document.querySelectorAll('input[name="topic-mode"]').forEach(r => {
