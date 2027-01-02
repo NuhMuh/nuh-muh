@@ -7,7 +7,7 @@
 // ★문구는 모두 임시다(제이크). 물음을 열기 전에 앨리가 본다. 그때까지 회원에게 가는 편지는 없다.
 
 import { Resend } from 'resend';
-import { REASONS } from './_asking.mjs';
+import { REASONS, reasonForWriter } from './_asking.mjs';
 
 const FROM = 'Nuh-Muh <desk@nuh-muh.com>';
 const TRIES = 5;
@@ -54,14 +54,14 @@ const place = (c) => {
 const SAY = '하실 말씀이 있으면 desk@nuh-muh.com으로 보내 주십시오.';
 
 function hiddenLetter(c) {
-  const lines = [place(c) + ' 하나를 잠시 가렸습니다.', '들어온 까닭은 "' + REASONS[c.reason] + '"입니다.',
+  const lines = [place(c) + ' 하나를 잠시 가렸습니다.', '들어온 까닭은 "' + reasonForWriter(c.reason) + '"입니다.',
     '잘못이 있다고 정한 것이 아닙니다. 운영자가 살펴볼 때까지 다른 회원에게만 보이지 않습니다.'];
   if (c.reason === 'person') lines.push(day(c.hidden_at, 30) + '까지 정하지 못하면 되돌립니다.');
   return { subject: '물음 하나를 잠시 가렸습니다', lines: lines.concat(SAY) };
 }
 function againstLetter(c) {
   const gone = c.ended_how === 'erased';
-  const lines = [place(c) + ' 하나를 ' + (gone ? '지웠습니다.' : '가렸습니다.'), '까닭은 "' + REASONS[c.reason] + '"입니다.', c.ruling_note];
+  const lines = [place(c) + ' 하나를 ' + (gone ? '지웠습니다.' : '가렸습니다.'), '까닭은 "' + reasonForWriter(c.reason) + '"입니다.', c.ruling_note];
   if (gone) lines.push('법이 바로 지우라고 한 것이라 먼저 지우고 알려 드립니다.', SAY);
   else if (c.reason === 'copyright') lines.push('정당하게 쓰신 것이면, 이 편지를 받으신 날부터 30일 안에 그 자료와 함께 desk@nuh-muh.com으로 말씀해 주십시오.', '말씀이 없으면 지우지 않고 가려 둡니다. 언제든 직접 버리실 수 있습니다.');
   else lines.push('잘못 본 것이면, 이 편지를 받으신 날부터 30일 안에 desk@nuh-muh.com으로 말씀해 주십시오. 다시 살펴보겠습니다.', '말씀이 없으면 그 뒤에 지웁니다.');

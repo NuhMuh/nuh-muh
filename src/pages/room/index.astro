@@ -15,6 +15,9 @@
 import BaseLayout from '../../layouts/BaseLayout.astro';
 // 선반·책상·가방의 글 — 스크립트가 만드는 요소라 스코프 밖의 파일로 둔다(함정 §23).
 import '../../styles/room-writing.css';
+// 방은 미리 지어 두는 페이지라 물음이 열렸는지를 짓는 때에 정한다. 켰으면 다시 배포해야 나온다.
+// 시행일 전에 켜도 서버가 404로 답하므로 아무것도 보이지 않는다(_gate.mjs).
+const asking = process.env.QUESTIONS_OPEN === 'yes' || process.env.CONTEXT === 'deploy-preview';
 ---
 <BaseLayout title="방 — Nuh-Muh">
   <div class="room" id="room" style="opacity:0;">
@@ -96,7 +99,7 @@ import '../../styles/room-writing.css';
             <h2 class="w-name">짐 가방</h2>
             <p class="w-sub">여기 둔 것은 남에게 보이지 않네.</p>
             <div id="bag"></div>
-            <div class="stash" id="stash"></div>
+            <div class="stash" id="stash" data-asking={asking ? 'yes' : undefined}></div>
           </div>
         </section>
 
@@ -1031,6 +1034,10 @@ import '../../styles/room-writing.css';
       dk: document.getElementById('dk'), layer: document.getElementById('pc-layer'), say: document.getElementById('say'),
     });
     writing.refresh();
+
+    // ── 가방의 던진 물음 ── 위와 같은 까닭으로 따로 부른다. 물음이 닫혀 있으면 파일조차 받지 않는다.
+    const stash = document.getElementById('stash');
+    if (stash?.dataset.asking) import('../../lib/ask/bag.js').then((m) => m.mountBag(stash)).catch(() => {});
 
     // ── 문패 ──
     const pSave = document.getElementById('plate-save');

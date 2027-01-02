@@ -2,6 +2,8 @@
 export const prerender = false;
 import BaseLayout from '../layouts/BaseLayout.astro';
 import SiteFoot from '../components/SiteFoot.astro';
+import AskLeaf from '../components/AskLeaf.astro';
+import { isOpen, rehearsing } from '../../netlify/functions/_gate.mjs';
 import { createClient } from '@supabase/supabase-js';
 
 const supabase = createClient(
@@ -23,6 +25,8 @@ if (!article) {
 }
 
 const dateStr = article.created_at ? new Date(article.created_at).toLocaleDateString('ko-KR') : '';
+// 작품에 묶이지 않은 글에는 물음을 던질 수 없다. 갈래는 서버가 가린다(question.js의 leaf).
+const asking = article.work_id && (isOpen() || rehearsing(Astro.url));
 ---
 <BaseLayout title={article.title + " — Nuh-Muh"}>
   <article class="art-wrap" id="art-wrap" data-article-id={article.id}>
@@ -56,6 +60,7 @@ const dateStr = article.created_at ? new Date(article.created_at).toLocaleDateSt
   </article>
   <!-- 글로 바로 들어오는 사람도 처리방침을 찾을 수 있게. art-wrap 밖에 둔다 — "통째로 담기"는 그 안의 끝에 붙는다 -->
   <SiteFoot />
+  {asking && <AskLeaf />}
 </BaseLayout>
 
 <style>

@@ -5,10 +5,13 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { sendDue } from './_notices.mjs';
+import { isOpen, clearPractice } from './_gate.mjs';
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY);
 
 export default async () => {
+  // 연 뒤에 연습이 남아 있으면 치운다. 표시가 있는 것만 지운다. 편지보다 먼저 해서 연습의 편지가 가지 않게 한다.
+  if (isOpen()) try { await clearPractice(supabase, { accounts: true }); } catch (e) { console.log('practice:', e.message); }
   const { error } = await supabase.rpc('sweep_questions');
   if (error) console.log('sweep:', error.message);
   try { await sendDue(supabase, true); } catch (e) { console.log('letters:', e.message); }
