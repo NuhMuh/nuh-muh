@@ -13,6 +13,8 @@
 // ★모양은 운영자와 제이크가 이 자리에서 조율해 정한다(운영자 판정, 2026-09-03).
 //   앨리에게 넘기지 않는다. 정해진 것은 인수인계에 남긴다.
 import BaseLayout from '../../layouts/BaseLayout.astro';
+// 선반·책상·가방의 글 — 스크립트가 만드는 요소라 스코프 밖의 파일로 둔다(함정 §23).
+import '../../styles/room-writing.css';
 ---
 <BaseLayout title="방 — Nuh-Muh">
   <div class="room" id="room" style="opacity:0;">
@@ -38,7 +40,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
                 <div class="plate">
                   <!-- 거울 모드에서만 보인다 — 서버에 걸려 있는 문패 글자(남이 보는 것). -->
                   <p class="p-view" id="plate-view"></p>
-                  <input type="text" id="plate" class="p-input" maxlength="60" placeholder="이 방을 무어라 부를지" />
+                  <input type="text" id="plate" class="p-input" maxlength="60" placeholder="이 방을 무어라 부르겠나?" />
                   <button type="button" id="plate-save" class="p-save">건다</button>
                   <p class="p-msg" id="plate-msg"></p>
                 </div>
@@ -49,7 +51,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
                 <!-- 지도 — 안은 lib/room/map.js가 그린다(내 방 2차-② ⑦). 벽 안에 있어야 길어질 때 벽이 받아준다. -->
                 <div class="map" id="map"></div>
                 <!-- 거울 — 누르면 남이 보는 내 방이 된다(내 방 2차-② ⑧, 「내 방 설계」 §5-4). 작게, 벽에 걸린 물건으로. -->
-                <button type="button" class="mirror-glass" id="mirror" aria-pressed="false" aria-label="거울 — 남에게 보이는 이 방"></button>
+                <button type="button" class="mirror-glass" id="mirror" aria-pressed="false" aria-label="거울. 남이 보는 자네 방"></button>
               </div>
             </div>
           </div>
@@ -71,6 +73,12 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
         <section class="wall back" data-face="back">
           <div class="inner">
             <h2 class="w-name">만드는 벽</h2>
+            <!-- 왼쪽 위 낙서 자리는 비워 둔다 — 아직 없는 것을 약속하지 않는다(짧은 글 공사 지시서 §3).
+                 책상과 선반의 안은 lib/room/writing.js가 그린다. -->
+            <div class="mw">
+              <div class="mw-l"><div class="spot"></div><button type="button" class="desk" id="desk" aria-label="책상"></button></div>
+              <div class="shelf" id="shelf" role="group" aria-label="선반"></div>
+            </div>
           </div>
         </section>
 
@@ -86,7 +94,8 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
         <section class="wall bottom" data-face="bottom">
           <div class="inner">
             <h2 class="w-name">짐 가방</h2>
-            <p class="w-sub">여기 둔 것은 남에게 보이지 않소.</p>
+            <p class="w-sub">여기 둔 것은 남에게 보이지 않네.</p>
+            <div id="bag"></div>
             <div class="stash" id="stash"></div>
           </div>
         </section>
@@ -110,17 +119,17 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
     <div class="below">
       <section class="trace">
         <h2 class="tr-title">발자취</h2>
-        <div id="trace-body"><p class="empty">아직 남긴 것이 없소.</p></div>
+        <div id="trace-body"><p class="empty">아직 발자취가 없네.</p></div>
       </section>
 
       <section class="keep">
-        <button type="button" class="k-head" id="k-head">열쇠 바꾸기</button>
+        <button type="button" class="k-head" id="k-head">봉인을 바꾼다</button>
         <div class="k-body" id="k-body" style="display:none;">
-          <label class="k-label">지금 봉인</label>
+          <label class="k-label">지금 봉인 암호</label>
           <input type="password" id="pw-cur" class="k-input" autocomplete="current-password" />
-          <label class="k-label">새 봉인 <span class="k-hint">8자 이상</span></label>
+          <label class="k-label">새 봉인 암호 <span class="k-hint">8자 이상</span></label>
           <input type="password" id="pw-new" class="k-input" autocomplete="new-password" />
-          <label class="k-label">새 봉인 다시</label>
+          <label class="k-label">새 봉인 암호 다시</label>
           <input type="password" id="pw-new2" class="k-input" autocomplete="new-password" />
           <button type="button" id="pw-save" class="k-save">바꾼다</button>
           <p class="k-msg" id="pw-msg"></p>
@@ -129,6 +138,11 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
       </section>
     </div>
   </div>
+
+  <!-- 책상 앞에 앉으면 화면 전체를 덮는 것. ★방(.room) 밖에 둔다 — 앉을 때 방이 커지며 다가오는데 안에 있으면 함께 커진다. -->
+  <div class="dk" id="dk" role="dialog" aria-modal="true" aria-label="책상" hidden><div class="dk-col"><div class="dk-in"></div></div></div>
+  <!-- 잠깐 떴다 사라지는 한 줄 알림. 책상 위에서도 보여야 해서 방 밖에 둔다. -->
+  <p class="say" id="say" role="status"></p>
 </BaseLayout>
 
 <style>
@@ -160,7 +174,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
         덜어낸 다른 화면이 아니다"(운영자 09-26). 긴 이름만 따로 줄이거나 접는 안도 있었으나 운영자가 이것을 골랐다(12-21).
         1.45vw = 20자 닉네임이 721px(인사말이 보이는 가장 좁은 폭)에서 한 줄에 들어가는 크기. 약 1050px 위는 0.95rem 그대로.
      ② 안전망 — 오른쪽 끝을 엠블럼 앞에서 멈춘다: 화면 가운데 − 엠블럼 반폭(60px 높이일 때 약 26px) − 틈 1rem.
-        잉크병이 떠서 왼쪽이 밀린 좁은 창에서만 실제로 걸리고, 그때는 "님," 뒤에서 두 줄로 접힌다.
+        잉크병이 떠서 왼쪽이 밀린 좁은 창에서만 실제로 걸리고, 그때는 이름 뒤 쉼표에서 두 줄로 접힌다.
         엠블럼 높이·자리를 바꾸면 이 숫자도 같이 본다. */
   .greet { font-size: min(0.95rem, 1.45vw);
     right: calc(50% + 26px + 1rem); line-height: 1.35; word-break: keep-all; overflow-wrap: anywhere; }
@@ -349,7 +363,8 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
   .pc-layer :global(.pc-foot .pc-warn:empty) { display: none; }
   .pc-layer :global(.pc-foot .pc-row) { margin-top: 0.4rem; }
   .pc-layer :global(.pc-title) { font-family: 'Noto Serif KR', serif; font-size: 1.15rem; font-weight: 500; color: var(--ink); margin: 0 0 1rem; }
-  .pc-layer :global(.pc-note) { font-family: 'Noto Serif KR', serif; font-size: 0.86rem; line-height: 1.7; color: var(--ink-soft); margin: 0 0 1rem; }
+  .pc-layer :global(.pc-note) { font-family: 'Noto Serif KR', serif; font-size: 0.86rem; line-height: 1.7; color: var(--ink-soft); margin: 0 0 1rem; word-break: keep-all; }
+  .pc-layer :global(.pc-note small) { display: block; font-size: 0.8rem; }
   .pc-layer :global(.pc-list) { list-style: none; margin: 0 0 1.2rem; padding: 0; }
   .pc-layer :global(.pc-pick) { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; width: 100%;
     text-align: left; background: none; border: none; border-bottom: 1px solid var(--rule); padding: 0.8rem 0.1rem; cursor: pointer;
@@ -406,6 +421,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
   .room.is-mirror #t-down { display: none; }                        /* 짐 가방 — 안 내놓은 것 */
   .room.is-mirror #pile { display: none; }                          /* 주인장이 놓고 간 것 — 나만 본다(§5-10) */
   .room.is-mirror .below { display: none; }                         /* 각주 — 발자취·계정 관리(§5-4 승인) */
+  .room.is-mirror :global(.sheet .do) { display: none; }             /* 고친다·내린다. 쓰던 글과 빈자리는 writing.js의 setMirror가 숨긴다 */
   .room.is-mirror .frames :global(.fr) { cursor: default; pointer-events: none; }
 
   /* 좁은 화면 — 벽이 화면 폭을 넘지 않게. 원근은 더 짧게 잡아 깊이를 유지한다. */
@@ -429,9 +445,13 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
   import { mountFrames } from '../../lib/room/frames.js';
   // 지도는 따로 둔 파일이 그린다 — 계산은 서버(room.js), 여기는 그리기만(내 방 2차-② ⑦).
   import { drawMap } from '../../lib/room/map.js';
+  // 만드는 벽의 선반·책상과 가방의 글(짧은 글 공사). 서버 함수도 따로다 — 실패해도 방은 열린다.
+  import { mountWriting } from '../../lib/room/writing.js';
   // 로그인이 거절되면 입구로 보낸다 — 끊김과 가른다(함정 §20-1).
   import { leaveIfRejected, isLeaving, leave, SAY } from '../../lib/session-guard.js';
 
+  // ★방 안의 말투는 하게체다 — 문 앞(엽서·가입·로그인이 풀렸다는 알림)은 하오체 그대로 [운영자, 12-27].
+  //   그래서 session-guard.js의 SAY는 여기 말투로 바꾸지 않는다. 버튼은 평서형이다.
   const RING = ['front', 'right', 'back', 'left'];   // 좌우로 도는 것은 벽 넷
 
   async function initRoom() {
@@ -458,6 +478,22 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
       } catch (e) {}
       return null;
     }
+    // 글 서버. last는 화면이 꺼지는 순간의 저장이다 — 그때는 열쇠를 기다릴 틈이 없어 방금 얻어 둔 것을 쓴다(§20의 예외).
+    // keepalive는 창이 닫혀도 보내던 것을 끝까지 보내 달라는 부탁이다. 보장은 아니라서 desk.js가 이 브라우저에도 적어 둔다.
+    let nearToken = null;
+    async function primeToken() { nearToken = await freshToken(); }
+    async function callWriting(payload, last) {
+      if (!last || !nearToken) await primeToken();
+      const body = JSON.stringify(Object.assign({ token: nearToken }, payload));
+      const res = await fetch('/.netlify/functions/writing', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body,
+        // 쓰던 글은 늘 이렇게 보낸다. 64KB를 넘으면 브라우저가 거절하므로 긴 것은 뺀다(한글 한 자가 3바이트).
+        keepalive: payload.action === 'draft' && body.length < 15000,
+      });
+      const data = await res.json();
+      if (!data || data.status === 'error') await leaveIfRejected();   // 함정 §20-1
+      return data;
+    }
     async function callRoom(payload) {
       const res = await fetch('/.netlify/functions/room', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -470,9 +506,9 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
       return data;
     }
 
-    // ★떠나기·열쇠 바꾸기 단추는 방을 읽기 전에 연결한다. 방을 못 읽어도(거절·끊김·서버 고장)
+    // ★떠나기·봉인 바꾸기 버튼는 방을 읽기 전에 연결한다. 방을 못 읽어도(거절·끊김·서버 고장)
     //   빠져나갈 단추는 살아 있어야 한다 — 전에는 실패 분기가 일찍 끝나며 단추까지 죽었다(함정 §20-1).
-    // ── 열쇠 바꾸기 (기존 비밀번호 변경 이전) ──
+    // ── 봉인 바꾸기 (기존 비밀번호 변경 이전) ──
     const kHead = document.getElementById('k-head');
     const kBody = document.getElementById('k-body');
     if (kHead && kBody) {
@@ -491,9 +527,9 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
         //   §3-17·§2-1-1에 양쪽 다 어긋났다. 옮기면서 걷어냈다 — 문구로만 알린다.
         const say = (m) => { if (msg) msg.textContent = m; };
         const c = cur ? cur.value : '', n = nw ? nw.value : '', n2 = nw2 ? nw2.value : '';
-        if (!c || !n) { say('지금 봉인과 새 봉인을 적으시오.'); return; }
-        if (n.length < 8) { say('새 봉인은 8자 이상이어야 하지.'); return; }
-        if (n !== n2) { say('새 봉인이 서로 다르구려.'); return; }
+        if (!c || !n) { say('지금 봉인 암호와 새 봉인 암호를 모두 적어 주게.'); return; }
+        if (n.length < 8) { say('새 봉인 암호는 8자 이상이어야 하네.'); return; }
+        if (n !== n2) { say('새 봉인 암호 둘이 서로 다르네.'); return; }
 
         const label = pwSave.textContent;
         pwSave.disabled = true; pwSave.textContent = '바꾸는 중';
@@ -504,7 +540,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
           });
           const d = await res.json();
           if (d.status === 'ok') {
-            say('봉인을 바꾸었소.');
+            say('봉인을 바꿨네.');
             if (cur) cur.value = ''; if (nw) nw.value = ''; if (nw2) nw2.value = '';
             // ★바꾼 기기도 바로 로그아웃 → 입구. 새 봉인으로 물음표부터 다시 들어온다(마틴 12-20, 함정 §20-1).
             //   새 로그인을 몰래 받아 두지 않는다 — 바꾼 기기와 다른 기기가 같은 규칙을 따르게.
@@ -514,7 +550,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
             if (await leaveIfRejected()) return;   // 로그인이 이미 거절된 상태였다 — 입구로
             // ★서버 detail을 그대로 뿌리지 않는다. 기존 화면은 그대로 출력했고
             //   그러면 영문·기술 메시지가 사용자에게 노출된다(join은 통합 문구로 덮는데 반대였다).
-            say('봉인을 바꾸지 못했소. 지금 봉인이 맞는지 살펴보시오.');
+            say('봉인을 바꾸지 못했네. 지금 봉인 암호가 틀렸거나, 새 암호가 지금 것과 같을 수 있지.');
           }
         } catch (e) {
           say('거미가 길을 잃었군.');   // 공통 오류 세트 — 연결 끊김
@@ -545,14 +581,14 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
     if (data.status !== 'ok') {
       if (isLeaving()) return;                        // 거절 — 입구로 가는 중
       const g = document.getElementById('greet');
-      if (g) g.textContent = '안쪽이 조용하구려.';   // 공통 오류 세트 — 서버 무응답
+      if (g) g.textContent = '안쪽이 조용하구먼.';   // 공통 오류 세트의 방 안 말투 — 서버 무응답
       root.style.opacity = '1';
       return;
     }
 
-    // ★문장 단위 교체. 이름 자리만 비우면 ", 오셨습니까"가 되어 깨진다(§5-20 선례).
+    // ★문장 단위 교체. 이름 자리만 비우면 ", 오셨는가"가 되어 깨진다(§5-20 선례).
     const greet = document.getElementById('greet');
-    if (greet && data.nickname) greet.textContent = data.nickname + '님, 오셨습니까.';
+    if (greet && data.nickname) greet.textContent = data.nickname + ', 오셨는가.';
 
     const plate = document.getElementById('plate');
     if (plate && data.room && data.room.nameplate) plate.value = data.room.nameplate;
@@ -579,7 +615,10 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
       el.innerHTML = '';
       if (!keeps.length) {
         const q = document.createElement('p');
-        q.className = 'kp-empty'; q.textContent = '아직 담은 것이 없소.';
+        q.className = 'kp-empty';
+        // 담은 것이 모두 액자에 걸려 있어도 가방은 빈다. 그때 "담은 것이 없네"는 틀린 말이다.
+        const hung = list.some((i) => i.kind === 'keep' && i.keep);
+        q.textContent = hung ? '담은 것이 다 액자에 걸려 있네.' : '아직 담은 것이 없네.';
         el.appendChild(q); return;
       }
       keeps.forEach((i) => {
@@ -597,16 +636,21 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
           foot.appendChild(a);
         }
         const out = document.createElement('button');
-        out.type = 'button'; out.className = 'kp-out'; out.textContent = '빼기';
+        out.type = 'button'; out.className = 'kp-out'; out.textContent = '뺀다';
         out.addEventListener('click', async () => {
           out.textContent = '빼는 중';
           const r = await unkeep(k.id);
           // ★빼면 지도의 점도 사라져야 한다(완료 확인 14) — 방을 다시 읽어 가방·액자·지도를 함께 새로 그린다.
           if (r.status === 'ok') { box.remove(); document.dispatchEvent(new CustomEvent('nm:room-changed')); }
-          else out.textContent = '무언가 어긋났소';
+          else if (r.detail === 'in bundle') {
+            // 선반 칸에 든 담기는 못 뺀다 — 어느 글에 들어 있는지 말해 준다(「내 방 설계」 §5-B-1).
+            out.textContent = '뺀다'; why.textContent = writing.whereIs(r.bundles);
+          }
+          else out.textContent = '무언가 어긋났네';
         });
         foot.appendChild(out);
-        box.appendChild(t); box.appendChild(foot); el.appendChild(box);
+        const why = document.createElement('p'); why.className = 'kp-msg'; why.setAttribute('role', 'status');
+        box.appendChild(t); box.appendChild(foot); box.appendChild(why); el.appendChild(box);
       });
     }
     renderTrace(data.trace || []);
@@ -620,7 +664,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
     frames.render(data.items || []);
     drawMap(document.getElementById('map'), data.map);
     // 가방의 빼기는 이 자리 밖(가방 그리는 곳)에 있다 — 서로 이름을 안 불러도 되게 신호로 다시 읽기를 부른다.
-    document.addEventListener('nm:room-changed', () => { reload(); });
+    document.addEventListener('nm:room-changed', () => { reload(); writing.refresh(); });
     async function reload() {
       const fresh = await callRoom({ action: 'get' });
       if (!fresh || fresh.status !== 'ok') return;
@@ -654,6 +698,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
         mirrorOn = on;
         root.classList.toggle('is-mirror', on);
         if (framesBox) framesBox.inert = on;
+        writing.setMirror(on);
         mirrorBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
         mirrorBtn.disabled = false;
       });
@@ -976,6 +1021,15 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
     //   [운영자 결정, 09-25]. 벽이 글만큼 길어진 뒤(2차-①) 아래 키가 짐 가방으로 굴려
     //   읽어 내려가던 사람을 가방으로 보냈다. 벽 굴리기는 화면 버튼으로만 한다.
 
+    // ── 만드는 벽 — 선반과 책상 (짧은 글 공사, 12-27) ──
+    // 굴림·높이 코드는 건드리지 않고 불러 쓰기만 한다. 방을 다 켠 뒤에 부른다 — 늦거나 실패해도 방이 기다리지 않게.
+    const writing = mountWriting({
+      call: callWriting, primeToken: primeToken, isRolling: () => rolling, fit: fit, draw: draw, root: root,
+      shelfBox: document.getElementById('shelf'), bagBox: document.getElementById('bag'), deskBtn: document.getElementById('desk'),
+      dk: document.getElementById('dk'), layer: document.getElementById('pc-layer'), say: document.getElementById('say'),
+    });
+    writing.refresh();
+
     // ── 문패 ──
     const pSave = document.getElementById('plate-save');
     if (pSave) {
@@ -984,7 +1038,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
         const label = pSave.textContent;
         pSave.disabled = true; pSave.textContent = '거는 중';
         const r = await callRoom({ action: 'nameplate', text: plate ? plate.value : '' });
-        if (msg) msg.textContent = (r.status === 'ok') ? '걸어두었소.' : '무언가 어긋났소.';
+        if (msg) msg.textContent = (r.status === 'ok') ? '문패를 바꿨네.' : '무언가 어긋났네.';
         pSave.textContent = label; pSave.disabled = false;
       });
     }
@@ -996,14 +1050,14 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
     if (!pile) return;
     const letters = door.filter(d => d.kind === 'letter');
     if (!letters.length) {
-      pile.innerHTML = '<p class="empty">아직 아무것도 없소.</p>';
+      pile.innerHTML = '<p class="empty">문 앞이 비어 있네.</p>';
       return;
     }
     pile.innerHTML = '';
     letters.forEach((d) => {
       const box = document.createElement('div'); box.className = 'letter';
       const from = document.createElement('div'); from.className = 'l-from';
-      from.textContent = '주인장이 놓고 감';
+      from.textContent = '주인장이 놓고 간 것';
       const body = document.createElement('div'); body.className = 'l-body';
       body.textContent = d.body || '';
       box.appendChild(from); box.appendChild(body); pile.appendChild(box);
@@ -1019,7 +1073,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
       const box = document.createElement('div'); box.className = 'tr-week';
       const head = document.createElement('div'); head.className = 'tr-head';
       // ★독자 표기는 반드시 "N번째 넘기". week·주차는 화면에 노출하지 않는다.
-      head.textContent = (w.week == null) ? '넘기에 얹지 않은 것' : (w.week + '번째 넘기');
+      head.textContent = (w.week == null) ? '넘기에 들지 않은 것' : (w.week + '번째 넘기');
       box.appendChild(head);
       w.entries.forEach((e) => {
         const row = document.createElement('div'); row.className = 'tr-item';

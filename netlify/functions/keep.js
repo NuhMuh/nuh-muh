@@ -97,8 +97,23 @@ export default async (req) => {
     const { data: placed } = await supabase.from('room_items')
       .select('id').eq('kind', 'keep').eq('target_id', keepId).neq('face', 'bottom').limit(1);
     if (placed && placed.length) return json({ status: 'error', detail: 'hung - take it down first' });
-    await supabase.from('room_items')
-      .delete().eq('kind', 'keep').eq('target_id', keepId);
+    // ★선반 칸에 든 담기도 빼지 않는다 [마틴 제안 → 운영자 승인 09-27, 「내 방 설계」 §5-B-1]. 어느 칸인지 번호를
+    //   돌려주면 화면이 이름을 붙여 알린다. 가방에 있는 칸도 마찬가지다 — 주인이 모르는 사이 글이 바뀌면 안 된다.
+    const { data: rows, error: rErr } = await supabase.from('room_items')
+      .select('id').eq('kind', 'keep').eq('target_id', keepId);
+    if (rErr) return json({ status: 'error', detail: rErr.message });
+    const itemIds = (rows || []).map((r) => r.id);
+    if (itemIds.length) {
+      const { data: used, error: bErr } = await supabase.from('room_bundle_items')
+        .select('bundle_id').in('item_id', itemIds);
+      if (bErr) return json({ status: 'error', detail: bErr.message });
+      if (used && used.length) {
+        return json({ status: 'error', detail: 'in bundle', bundles: [...new Set(used.map((u) => u.bundle_id))] });
+      }
+      // 살핀 뒤 지우기 전에 다른 기기에서 칸에 넣었으면 DB가 거절한다. 그때 담기까지 지우면 가리킬 곳을 잃으므로 멈춘다.
+      const { error: dErr } = await supabase.from('room_items').delete().in('id', itemIds);
+      if (dErr) return json({ status: 'error', detail: dErr.code === '23503' ? 'in bundle' : dErr.message });
+    }
     const { error } = await supabase.from('keeps').delete().eq('id', keepId);
     if (error) return json({ status: 'error', detail: error.message });
     return json({ status: 'ok' });
