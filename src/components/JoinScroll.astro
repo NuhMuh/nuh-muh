@@ -1,4 +1,8 @@
 ---
+// 약관 동의 칸은 약관의 시행일부터 보인다. 그 전에는 지금 처리방침이 동의 기록을 받는다고 밝히지 않았으므로 받지 않는다.
+// 칸은 늘 그려 두고 숨긴다. 시행일을 넘겨 열려 있던 화면에서도 서버의 답을 받고 꺼내 보일 수 있게.
+import { TERMS, dayFor, inForce } from '../../netlify/functions/_docs.mjs';
+const terms = inForce(TERMS, dayFor(Astro.url));
 ---
 <section class="join-scroll" id="join-scroll" aria-hidden="true">
   <div class="scroll-paper" id="scroll-paper">
@@ -25,6 +29,11 @@
           <label class="join-age-label"><input type="checkbox" id="join-age" autocomplete="off" required /><span>만 14세 이상입니다.</span></label>
           <!-- 새 탭 — 같은 탭이면 적던 것이 사라진다 -->
           <a class="join-policy" href="/privacy" target="_blank" rel="noopener">개인정보 처리방침 보기</a>
+        </div>
+        <div class="join-age" id="join-terms-box" hidden={!terms}>
+          <!-- 나이와 따로 둔다 — 한 칸에 묶으면 무엇에 표시했는지 흐려진다(캐서린). 처음부터 표시해 두지 않는다. -->
+          <label class="join-age-label"><input type="checkbox" id="join-terms" data-version={terms || ''} autocomplete="off" required /><span>이용약관에 동의합니다.</span></label>
+          <a class="join-policy" href="/terms" target="_blank" rel="noopener">이용약관 보기</a>
         </div>
         <button type="submit" class="join-submit" id="join-submit">봉인한다</button>
       </form>
@@ -110,11 +119,12 @@
   }
   .join-form input:focus { border-color: var(--mark); }
   .join-form input::placeholder { color: var(--ink-faint); font-style: italic; }
-  /* 만 14세 칸 — 잉크색 직각 네모. 빠뜨렸을 때도 붉게 하지 않는다. */
+  /* 만 14세 칸과 약관 칸 — 잉크색 직각 네모. 빠뜨렸을 때도 붉게 하지 않는다. */
   .join-age { display: flex; flex-direction: column; align-items: center; gap: 0.1rem; margin-top: 0.4rem; }
+  .join-age[hidden] { display: none; }   /* 위의 display가 hidden을 이긴다 */
   .join-age-label {
     display: flex; align-items: center; justify-content: center; gap: 0.6rem;
-    min-height: 44px; padding: 0 0.6rem;
+    min-height: 44px; padding: 0 0.6rem; white-space: nowrap;
     font-family: 'Noto Serif KR', serif; font-size: 0.98rem;
     color: var(--ink); cursor: pointer;
   }
@@ -228,6 +238,8 @@
     }
     const passEl = document.getElementById('join-pass');
     const ageEl = document.getElementById('join-age');
+    const termsEl = document.getElementById('join-terms');
+    const termsBox = document.getElementById('join-terms-box');
     const submitBtn = document.getElementById('join-submit');
 
     if (form) {
@@ -241,6 +253,7 @@
       };
       // 화면과 서버가 같은 말을 한다 — 어느 쪽이 막아도 사람에게는 같은 일이다.
       var AGE_MSG = '만 14세 이상이어야 열쇠를 받을 수 있소.\n맞거든 위의 칸에 표시하시오.';
+      var TERMS_MSG = '약관에 동의해야 열쇠를 받을 수 있소.\n읽어 보고 위의 칸에 표시하시오.';
       var retryBtn = document.getElementById('join-retry');
       function showRetry(on) { if (retryBtn) retryBtn.style.display = on ? '' : 'none'; }
 
@@ -255,6 +268,7 @@
         if (!nickEl.value.trim()) return { el: nickEl, msg: '어떻게 부르면 좋겠소?' };
         if (!passEl.value) return { el: passEl, msg: '봉인 암호를 정하시오.' };
         if (!ageEl.checked) return { el: ageEl, msg: AGE_MSG };
+        if (!termsBox.hidden && !termsEl.checked) return { el: termsEl, msg: TERMS_MSG };
         return null;
       }
 
@@ -265,9 +279,9 @@
         var bad = validateLocal();
         if (bad) {
           msg.textContent = bad.msg;
-          if (bad.el === ageEl) {
+          if (bad.el === ageEl || bad.el === termsEl) {
             // 이 칸은 자판이 안 뜨므로 화면을 칸이 아니라 아래쪽 문장에 맞춘다 — 작은 폰에서 문장이 화면 밖에 남지 않게.
-            ageEl.focus({ preventScroll: true });
+            bad.el.focus({ preventScroll: true });
             msg.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
           } else {
             bad.el.focus();
@@ -282,6 +296,7 @@
         msg.textContent = '';
 
         let result = 'error';
+        let current = '';     // 서버가 알려 준 지금 약관의 판
         let errKind = null;   // 미분류 실패일 때만 채운다
         if (navigator.onLine === false) {
           errKind = 'offline';
@@ -295,6 +310,8 @@
                 password: passEl.value,
                 nickname: nickEl.value,
                 age14: ageEl.checked,
+                // 본 판을 보낸다. 서버가 지금 판과 견주어, 못 본 글에 동의한 것으로 적히지 않게 한다.
+                terms: termsEl.checked ? termsEl.dataset.version : null,
               }),
             });
             if (!res.ok) {
@@ -303,6 +320,7 @@
               try {
                 const data = await res.json();
                 result = data.status;
+                current = data.version || '';
               } catch (e2) {
                 errKind = 'unknown';
               }
@@ -415,6 +433,12 @@
           msg.textContent = '암호는 8자 이상이어야 하지.';
         } else if (result === 'age_unchecked') {
           msg.textContent = AGE_MSG;
+        } else if (result === 'terms_unchecked') {
+          // 시행일을 넘겨 열려 있던 화면 — 숨어 있던 칸을 꺼내거나, 새 판으로 바꾸고 다시 표시하게 한다.
+          termsEl.dataset.version = current;
+          termsEl.checked = false;
+          termsBox.hidden = false;
+          msg.textContent = TERMS_MSG;
         } else if (result === 'no_nickname') {
           msg.textContent = '어떻게 부르면 좋겠소?';
         } else if (result === 'bad_nickname') {
