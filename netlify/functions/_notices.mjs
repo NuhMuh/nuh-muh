@@ -47,9 +47,20 @@ export async function post(supabase, { to, subject, lines, key }) {
   return false;
 }
 
-const place = (c) => {
-  const q = c.questions, w = q && (q.works || (q.articles && (q.articles.works || q.articles)));
-  return w ? '「' + w.title + '」에 던지신 물음' : '던지신 물음';
+const titleOf = (q) => { const w = q && (q.works || (q.articles && (q.articles.works || q.articles))); return w ? w.title : ''; };
+const place = (c) => { const t = titleOf(c.questions) || c.was; return t ? '「' + t + '」에 던지신 물음' : '던지신 물음'; };
+
+// ★법 때문에 바로 지운 것은 물음이 없어진 뒤에 편지를 쓴다. 그래서 지울 때 작품 이름을 까닭글 앞에 잠깐 붙여 두었다가,
+//   편지가 가면 뗀다. 어느 글인지는 꼭 알려야 하고(약관 8번), 편지가 늦어져 다시 보낼 때도 알아야 한다.
+export async function keepTitle(supabase, q) {
+  for (const c of q.question_cases) if (c.ruling === 'against' && !c.ended_at) {
+    const { error } = await supabase.from('question_cases').update({ ruling_note: '「' + titleOf(q) + '」\n' + c.ruling_note }).eq('id', c.id).eq('ended_how', 'erased').is('ruling_told_at', null);
+    if (error) console.log('title:', error.message);   // 이름만 빠지고 편지는 간다
+  }
+}
+const split = (c) => {
+  const m = c.ended_how === 'erased' && !c.questions && /^「(.*)」\n([^]*)$/.exec(c.ruling_note || '');
+  return m ? { ...c, was: m[1], ruling_note: m[2] } : c;
 };
 const SAY = '하실 말씀이 있으면 desk@nuh-muh.com으로 보내 주십시오.';
 
@@ -72,10 +83,12 @@ function backLetter(c) {
     c.ended_how === 'timeout' ? '가려 둘 수 있는 30일이 지나도록 어긋났다고 정하지 못했습니다.' : '운영자가 살펴보니 어긋난 것이 없었습니다.'] };
 }
 function resultLetter(r) {
-  const c = r.question_cases, where = place(r).replace('던지신', '걸린');
+  const c = r.result, where = place(r).replace('던지신', '걸린');
   const what = c.ended_how === 'timeout' ? '30일 안에 어긋났다고 정하지 못해 되돌렸습니다.'
     : c.ruling === 'kept' ? '살펴보니 어긋난 것이 없어 그대로 두기로 했습니다.' : '살펴보고 가렸습니다.';
-  return { subject: '신고하신 물음을 살펴보았습니다', lines: ['알려 주셔서 고맙습니다.', where + '을 신고하셨습니다.', what, '누가 신고했는지는 쓴 분께 말하지 않습니다.'] };
+  return { subject: '신고하신 물음을 살펴보았습니다', lines: ['알려 주셔서 고맙습니다.', where + '을 신고하셨습니다.', what,
+    // ★저작권 신고서는 법에 따라 쓴 사람에게 전해진다. 그때 이 말을 하면 거짓이 된다.
+    ...(r.reason === 'copyright' ? [] : ['누가 신고했는지는 쓴 분께 말하지 않습니다.'])] };
 }
 // 운영자가 멈춘 회원에게.
 export function stopLetter(until, note) {
@@ -90,7 +103,7 @@ export async function sendSamples(supabase) {
   const now = new Date().toISOString(), questions = { works: { title: '작품 이름' } }, note = '(이 자리에 운영자가 적은 까닭이 들어갑니다.)';
   const c = (x) => ({ questions, hidden_at: now, ruling_note: note, ...x });
   const all = [hiddenLetter(c({ reason: 'person' })), againstLetter(c({ reason: 'offtopic' })), againstLetter(c({ reason: 'copyright' })), againstLetter(c({ reason: 'illegal', ended_how: 'erased' })),
-    backLetter(c({ ended_how: 'restored' })), resultLetter({ questions, question_cases: { ruling: 'against' } }), stopLetter(new Date(Date.now() + 7 * DAY), note)];
+    backLetter(c({ ended_how: 'restored' })), resultLetter({ questions, reason: 'abuse', result: { ruling: 'against' } }), stopLetter(new Date(Date.now() + 7 * DAY), note)];
   let sent = 0;
   for (const [i, l] of all.entries()) {
     if (await post(supabase, { to: process.env.ADMIN_EMAIL, subject: '[견본 ' + (i + 1) + '/' + all.length + '] ' + l.subject, lines: ['견본입니다. 회원에게는 가지 않았습니다. 아래부터가 회원이 받을 편지입니다.', ...l.lines] })) sent++;
@@ -98,7 +111,7 @@ export async function sendSamples(supabase) {
   return { sent, all: all.length };
 }
 
-const WHERE = 'questions(works!questions_work_id_fkey(title), articles!questions_article_id_fkey(title, works(title)))';
+const WHERE = 'questions(hidden_at, works!questions_work_id_fkey(title), articles!questions_article_id_fkey(title, works(title)), question_cases!question_cases_question_id_fkey(reason, ruling, ended_at))';
 const MEMBER = 'members!question_cases_member_id_fkey(email)';
 
 // 밀린 편지를 보낸다. hourly면 "가렸다"는 편지와 운영자에게 가는 알림까지, 아니면 방금 정한 것만.
@@ -109,25 +122,42 @@ export async function sendDue(supabase, hourly) {
   const cases = () => supabase.from('question_cases').select('*, ' + MEMBER + ', ' + WHERE).lt('tries', TRIES).order('id');
   const now = () => new Date().toISOString();
 
-  const writer = async (c, letter, column, name) => {
-    if (!c.members || !(await claim('question_cases', c))) return;
-    if (await post(supabase, { to: c.members.email, ...letter, key: 'case-' + c.id + '-' + name })) need(await supabase.from('question_cases').update({ [column]: now() }).eq('id', c.id).select('id'));
+  const writer = async (c, letter, column, name, more) => {
+    if (!c.members || !(await claim('question_cases', c))) return false;
+    const sent = await post(supabase, { to: c.members.email, ...letter, key: 'case-' + c.id + '-' + name });
+    if (sent) need(await supabase.from('question_cases').update({ [column]: now(), ...more }).eq('id', c.id).select('id'));
+    return sent;
   };
   if (hourly) for (const c of need(await cases().not('hidden_at', 'is', null).is('told_at', null).is('ruling', null).is('ended_at', null))) await writer(c, hiddenLetter(c), 'told_at', 'hidden');
-  for (const c of need(await cases().eq('ruling', 'against').is('ruling_told_at', null))) await writer(c, againstLetter(c), 'ruling_told_at', 'against-' + (c.ended_how || 'open') + '-' + Date.parse(c.ruled_at));
-  // 되돌렸다는 말은 가렸다는 편지를 받은 사람에게만. 가려진 줄도 몰랐던 사람을 놀라게 하지 않는다.
-  const told = new Set();
-  for (const c of need(await cases().in('ended_how', ['restored', 'timeout']).not('told_at', 'is', null).is('ruling_told_at', null))) {
-    // 까닭 둘이 함께 풀렸으면 편지는 하나만 간다.
-    if (told.has(c.question_id)) { need(await supabase.from('question_cases').update({ ruling_told_at: now() }).eq('id', c.id).select('id')); continue; }
-    told.add(c.question_id);
-    await writer(c, backLetter(c), 'ruling_told_at', c.ended_how);
+  for (const row of need(await cases().eq('ruling', 'against').is('ruling_told_at', null))) {
+    const c = split(row);
+    await writer(c, againstLetter(c), 'ruling_told_at', 'against-' + (c.ended_how || 'open') + '-' + Date.parse(c.ruled_at), c === row ? null : { ruling_note: c.ruling_note });
   }
-  const reports = need(await supabase.from('question_reports').select('id, tries, members!question_reports_reporter_id_fkey(email), question_cases!inner(ruling, ended_how, ruled_at), ' + WHERE)
+  // 되돌렸다는 말은 가렸다는 편지를 받은 사람에게만. 가려진 줄도 몰랐던 사람을 놀라게 하지 않는다.
+  // ★까닭 둘로 가려진 물음은 하나가 풀려도 아직 가려져 있다. 정말 다시 보이게 된 뒤에 한 통만 보낸다.
+  const back = new Map();
+  for (const c of need(await cases().in('ended_how', ['restored', 'timeout']).is('ruling_told_at', null))) if (c.questions && !c.questions.hidden_at) back.set(c.question_id, [...(back.get(c.question_id) || []), c]);
+  for (const group of back.values()) {
+    const c = group.find((x) => x.told_at);
+    if (!c) continue;
+    // 편지의 까닭은 마지막에 풀린 것을 따른다. 그것이 물음을 다시 보이게 했다.
+    const last = group.reduce((a, b) => (Date.parse(b.ended_at) >= Date.parse(a.ended_at) ? b : a));
+    if (!(await writer(c, backLetter(last), 'ruling_told_at', last.ended_how))) continue;
+    const rest = group.filter((x) => x !== c).map((x) => x.id);
+    if (rest.length) need(await supabase.from('question_cases').update({ ruling_told_at: now() }).in('id', rest).select('id'));
+  }
+  const reports = need(await supabase.from('question_reports').select('id, reason, tries, members!question_reports_reporter_id_fkey(email), question_cases!inner(ruling, ended_how, ruled_at, ended_at), ' + WHERE)
     .is('told_at', null).lt('tries', TRIES).not('reporter_id', 'is', null).order('id'));
   for (const r of reports) {
     const c = r.question_cases;
     if (!c.ruling && !['timeout', 'joined'].includes(c.ended_how)) continue;
+    // 30일이 찼는데 다른 까닭으로 아직 가려져 있으면 되돌린 것이 아니다. 그 까닭이 정해질 때까지 기다렸다가 그 결과를 알린다.
+    const others = r.questions.question_cases, hidden = r.questions.hidden_at, against = others.find((x) => x.ruling === 'against' && !x.ended_at);
+    const waited = c.ended_how === 'timeout' && (hidden ? against : others.find((x) => x.ruling === 'kept' && Date.parse(x.ended_at) > Date.parse(c.ended_at)));
+    if (c.ended_how === 'timeout' && hidden && !against) continue;
+    r.result = waited ? { ruling: waited.ruling } : c;
+    // 어느 까닭으로 가렸는지. 신고한 까닭과 다를 수 있다. 저작권은 너머가 판정한 것이 아니라서 말이 갈린다 [캐서린, 01-02].
+    r.ruledFor = against && against.reason;
     if (!r.members || !(await claim('question_reports', r))) continue;
     if (await post(supabase, { to: r.members.email, ...resultLetter(r), key: 'report-' + r.id + '-' + c.ended_how + '-' + Date.parse(c.ruled_at || 0) })) need(await supabase.from('question_reports').update({ told_at: now() }).eq('id', r.id).select('id'));
   }
